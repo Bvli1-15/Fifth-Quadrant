@@ -1,12 +1,13 @@
-// 字符鸟群 for SillyTavern: a banner of the character flock above the first message of every chat.
-// The flock itself is birds.html, run in an iframe; this file places it, keeps it in step with the
-// SillyTavern theme, and adds a settings drawer under Extensions.
+// 字符鸟群 for SillyTavern: a banner of the character flock above chat messages.
+// The flock itself is birds.html, run in an iframe; this file places the banners, keeps them in step
+// with the SillyTavern theme, and adds a settings drawer under Extensions.
+// Only banners near the screen hold a live flock, so a long chat stays light.
 // Rendering after stackedlol/ascii-sharks (MIT, (c) 2026 drewdi); see THIRD_PARTY_NOTICES.md.
 
 const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 const STYLE_NAMES = ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'];
-const DEFAULTS = { enabled: true, height: 160, style: 2, paper: true, colors: 'theme' };
+const DEFAULTS = { enabled: true, where: 'all', height: 160, style: 2, paper: true, colors: 'theme' };
 
 const st = () => SillyTavern.getContext();
 
@@ -17,10 +18,7 @@ function settings() {
 }
 const save = () => st().saveSettingsDebounced();
 
-let banner = null;
-let frame = null;
 let lastColors = '';
-let onScreen = true;
 
 // The theme's panel tint for the background, its text colour for the ink.
 function themeColors() {
@@ -32,56 +30,107 @@ function themeColors() {
   };
 }
 
-const api = () => {
-  try { return frame?.contentWindow?.asciiBirds || null; } catch { return null; }
-};
+const banners = () => document.querySelectorAll('#chat > .ascii-birds-banner');
+const apiOf = frame => { try { return frame?.contentWindow?.asciiBirds || null; } catch { return null; } };
+const eachApi = fn => { for (const b of banners()) { const a = apiOf(b._frame); if (a) fn(a, b); } };
 
 function pushColors(force) {
   const c = themeColors();
   const key = JSON.stringify(c);
   if (!force && key === lastColors) return;
   lastColors = key;
-  api()?.setTheme(c);
+  eachApi(a => a.setTheme(c));
 }
 
-function pushAll() {
-  const s = settings(), a = api();
-  if (!a) return;
-  a.setStyle(s.style);
-  a.setPaper(s.paper);
-  pushColors(true);
-}
+// ── live flocks only near the screen ────────────────────────────────────
+// Within a screen's height of view: the banner gets its iframe. Further away: the iframe goes.
+const nearby = new IntersectionObserver(entries => {
+  for (const e of entries) e.isIntersecting ? attach(e.target) : detach(e.target);
+}, { rootMargin: '100% 0px' });
+// Actually on screen: the flock moves. Otherwise it rests.
+const onScreen = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    e.target._visible = e.isIntersecting;
+    apiOf(e.target._frame)?.setPaused(!e.isIntersecting);
+  }
+});
 
-function build() {
-  banner = document.createElement('div');
-  banner.className = 'ascii-birds-banner';
-  frame = document.createElement('iframe');
+function attach(banner) {
+  if (banner._frame) return;
+  const s = settings();
+  const frame = document.createElement('iframe');
   frame.title = '字符鸟群';
   frame.setAttribute('tabindex', '-1');
-  const s = settings();
   frame.src = `${FOLDER}birds.html?embed=1&style=${s.style}&paper=${s.paper ? 1 : 0}`;
-  // Moving an iframe in the page reloads it, so every load gets the settings again.
-  frame.addEventListener('load', () => { pushAll(); api()?.setPaused(!onScreen); });
+  frame.addEventListener('load', () => {
+    const a = apiOf(frame);
+    if (!a) return;
+    const cur = settings();
+    a.setStyle(cur.style);
+    a.setPaper(cur.paper);
+    a.setTheme(themeColors());
+    a.setPaused(!banner._visible);
+  });
+  banner._frame = frame;
   banner.append(frame);
-  // Rest the flock while the banner is scrolled out of sight.
-  new IntersectionObserver(entries => {
-    onScreen = entries.some(e => e.isIntersecting);
-    api()?.setPaused(!onScreen);
-  }).observe(banner);
 }
 
-// Keep the banner as the first thing in the chat, above the first message.
-function mount() {
+function detach(banner) {
+  banner._frame?.remove();
+  banner._frame = null;
+}
+
+function makeBanner() {
+  const el = document.createElement('div');
+  el.className = 'ascii-birds-banner';
+  el._visible = false;
+  nearby.observe(el);
+  onScreen.observe(el);
+  return el;
+}
+
+function dropBanner(el) {
+  nearby.unobserve(el);
+  onScreen.unobserve(el);
+  detach(el);
+  el.remove();
+}
+
+// ── placement: a banner directly before each chosen message ─────────────
+function wanted(mes, first, s) {
+  if (!s.enabled) return false;
+  if (s.where === 'first') return mes === first;
+  if (s.where === 'ai') return mes.getAttribute('is_user') !== 'true' && mes.getAttribute('is_system') !== 'true';
+  return true;
+}
+
+let queued = false;
+function sync() {
+  queued = false;
   const chat = document.getElementById('chat');
   if (!chat) return;
   const s = settings();
-  if (!s.enabled) { banner?.remove(); return; }
-  if (!banner) build();
-  banner.style.setProperty('--ascii-birds-height', `${s.height}px`);
-  banner.classList.toggle('ascii-birds-own', s.colors === 'system');
-  if (chat.firstElementChild !== banner) chat.prepend(banner);
+  document.documentElement.style.setProperty('--ascii-birds-height', `${s.height}px`);
+  const own = s.colors === 'system';
+  const messages = [...chat.children].filter(n => n.classList.contains('mes'));
+  const first = messages[0];
+  for (const mes of messages) {
+    const prev = mes.previousElementSibling;
+    const has = prev && prev.classList.contains('ascii-birds-banner');
+    const want = wanted(mes, first, s);
+    if (want && !has) mes.before(makeBanner());
+    else if (!want && has) dropBanner(prev);
+  }
+  // A banner whose message was deleted, or that ended up next to another banner, goes.
+  for (const b of banners()) {
+    const next = b.nextElementSibling;
+    if (!next || !next.classList.contains('mes')) { dropBanner(b); continue; }
+    b.classList.toggle('ascii-birds-own', own);
+  }
 }
+const queueSync = () => { if (!queued) { queued = true; requestAnimationFrame(sync); } };
 
+// ── settings drawer ─────────────────────────────────────────────────────
 function settingsHtml() {
   const opts = STYLE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   return `
@@ -93,12 +142,18 @@ function settingsHtml() {
       </div>
       <div class="inline-drawer-content">
         <label class="checkbox_label" for="ascii_birds_enabled">
-          <input type="checkbox" id="ascii_birds_enabled"><span>在第一条消息上方显示</span>
+          <input type="checkbox" id="ascii_birds_enabled"><span>显示鸟群横幅</span>
         </label>
+        <label for="ascii_birds_where">位置</label>
+        <select id="ascii_birds_where" class="text_pole">
+          <option value="all">每条消息上方</option>
+          <option value="ai">只在角色消息上方</option>
+          <option value="first">只在第一条消息上方</option>
+        </select>
         <label for="ascii_birds_style">字符风格</label>
         <select id="ascii_birds_style" class="text_pole">${opts}</select>
         <label for="ascii_birds_height">高度 <span id="ascii_birds_height_value"></span></label>
-        <input type="range" id="ascii_birds_height" min="100" max="320" step="10">
+        <input type="range" id="ascii_birds_height" min="80" max="320" step="10">
         <label class="checkbox_label" for="ascii_birds_paper">
           <input type="checkbox" id="ascii_birds_paper"><span>方格纸和远处的小鸟</span>
         </label>
@@ -117,21 +172,23 @@ function bindSettings() {
   const s = settings();
   const $ = id => document.getElementById(id);
   $('ascii_birds_enabled').checked = s.enabled;
+  $('ascii_birds_where').value = s.where;
   $('ascii_birds_style').value = String(s.style);
   $('ascii_birds_height').value = String(s.height);
   $('ascii_birds_height_value').textContent = `${s.height}px`;
   $('ascii_birds_paper').checked = s.paper;
   $('ascii_birds_colors').value = s.colors;
 
-  $('ascii_birds_enabled').addEventListener('change', e => { settings().enabled = e.target.checked; save(); mount(); });
-  $('ascii_birds_style').addEventListener('change', e => { settings().style = Number(e.target.value); save(); api()?.setStyle(settings().style); });
+  $('ascii_birds_enabled').addEventListener('change', e => { settings().enabled = e.target.checked; save(); sync(); });
+  $('ascii_birds_where').addEventListener('change', e => { settings().where = e.target.value; save(); sync(); });
+  $('ascii_birds_style').addEventListener('change', e => { settings().style = Number(e.target.value); save(); eachApi(a => a.setStyle(settings().style)); });
   $('ascii_birds_height').addEventListener('input', e => {
     settings().height = Number(e.target.value);
     $('ascii_birds_height_value').textContent = `${settings().height}px`;
-    save(); mount();
+    save(); sync();
   });
-  $('ascii_birds_paper').addEventListener('change', e => { settings().paper = e.target.checked; save(); api()?.setPaper(settings().paper); });
-  $('ascii_birds_colors').addEventListener('change', e => { settings().colors = e.target.value; save(); mount(); pushColors(true); });
+  $('ascii_birds_paper').addEventListener('change', e => { settings().paper = e.target.checked; save(); eachApi(a => a.setPaper(settings().paper)); });
+  $('ascii_birds_colors').addEventListener('change', e => { settings().colors = e.target.value; save(); sync(); pushColors(true); });
 }
 
 function init() {
@@ -142,9 +199,13 @@ function init() {
   }
 
   const chat = document.getElementById('chat');
-  if (chat) new MutationObserver(() => queueMicrotask(mount)).observe(chat, { childList: true });
+  if (chat) new MutationObserver(queueSync).observe(chat, { childList: true });
   const { eventSource, event_types } = st();
-  eventSource?.on(event_types?.CHAT_CHANGED, () => queueMicrotask(mount));
+  if (eventSource && event_types) {
+    for (const ev of ['CHAT_CHANGED', 'MESSAGE_RECEIVED', 'MESSAGE_SENT', 'MESSAGE_DELETED', 'CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED']) {
+      if (event_types[ev]) eventSource.on(event_types[ev], queueSync);
+    }
+  }
 
   // Theme changes: SillyTavern rewrites its CSS variables on <html>/<body>; the phone flips light and dark.
   const watch = new MutationObserver(() => pushColors(false));
@@ -153,7 +214,7 @@ function init() {
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => pushColors(true));
   setInterval(() => pushColors(false), 2000);
 
-  mount();
+  sync();
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

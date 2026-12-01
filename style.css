@@ -1,6 +1,9 @@
-/* 字符鸟群: the banner above the first message. Background, border and blur come from the theme. */
+/* 字符鸟群: a banner above chat messages. Background, border and blur come from the theme. */
 .ascii-birds-banner {
   position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  align-self: stretch;
   height: var(--ascii-birds-height, 160px);
   margin: 4px 0 12px;
   border-radius: 12px;
@@ -22,15 +25,15 @@
 }
 
 /* 跟随手机日夜间: the banner's own paper colours instead of the theme's. */
+/* No border here: just the paper. */
 .ascii-birds-banner.ascii-birds-own {
   background: #f8f8f6;
-  border-color: rgba(0, 0, 0, 0.08);
+  border: 0;
 }
 
 @media (prefers-color-scheme: dark) {
   .ascii-birds-banner.ascii-birds-own {
     background: #0a0a0b;
-    border-color: rgba(255, 255, 255, 0.08);
   }
 }
 
