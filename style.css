@@ -21,6 +21,20 @@
   mask-composite: intersect;
 }
 
+/* Inside a message: a see-through spacer holds the place in the text, and the banner floats over it. */
+.ascii-birds-spacer {
+  display: block;
+  height: var(--ascii-birds-height, 160px);
+  margin: 6px 0 10px;
+  pointer-events: none;
+}
+
+.ascii-birds-banner.ascii-birds-float {
+  position: absolute;
+  margin: 0;
+  z-index: 1;
+}
+
 .ascii-birds-banner iframe {
   display: block;
   width: 100%;

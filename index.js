@@ -103,20 +103,65 @@ function dropBanner(el) {
 }
 
 // ── placement ───────────────────────────────────────────────────────────
-// 'text': inside the message, under the avatar and name, right before the message text.
-// 'message': before the whole message.
+// 'text' (default): inside the message, just before the first real paragraph of prose — below any
+//   pictures, icons, status bars and titles that a theme or card puts at the top of the message.
+//   A see-through spacer holds the place in the text; the banner itself floats over the spacer from
+//   outside the text, so a reply streaming in (which rewrites the text again and again) never
+//   reloads the flock.
+// 'message': in the flow, before the whole message.
 function wanted(mes, s) {
   if (!s.enabled) return false;
   if (s.where === 'ai') return mes.getAttribute('is_user') !== 'true' && mes.getAttribute('is_system') !== 'true';
   return true;
 }
 
-function anchorOf(mes, s) {
-  if (s.place === 'text') return mes.querySelector('.mes_text') || mes;
-  return mes;
+const LETTER = /[\p{L}\p{N}]/u;
+const MEDIA = 'img, iframe, svg, video, canvas, picture, audio';
+const isProse = p => LETTER.test(p.textContent) && !p.querySelector(MEDIA) && !p.closest('details, table, pre, button, .ascii-birds-spacer');
+
+// The first paragraph of prose: a paragraph straight inside the message text if there is one,
+// otherwise any paragraph; with none, the start of the message text.
+function proseStart(text) {
+  for (const el of text.children) if ((el.tagName === 'P' || el.tagName === 'BLOCKQUOTE') && isProse(el)) return el;
+  for (const el of text.querySelectorAll('p')) if (isProse(el)) return el;
+  return null;
 }
 
-const isAnchor = el => el && (el.classList.contains('mes_text') || el.classList.contains('mes'));
+function spacerFor(mes) {
+  const text = mes.querySelector('.mes_text');
+  if (!text) return null;
+  const start = proseStart(text);
+  const old = mes.querySelectorAll('.ascii-birds-spacer');
+  const target = start ? start.previousElementSibling : null;
+  // Already in place: keep it.
+  if (old.length === 1 && (start ? old[0] === target : old[0].nextElementSibling === text)) return old[0];
+  old.forEach(n => n.remove());
+  const sp = document.createElement('div');
+  sp.className = 'ascii-birds-spacer';
+  sp.setAttribute('aria-hidden', 'true');
+  if (start) start.before(sp); else text.before(sp);
+  return sp;
+}
+
+// Float the banner over its spacer.
+function place(mes) {
+  const b = mes._abBanner, sp = mes.querySelector('.ascii-birds-spacer');
+  if (!b || !sp) return;
+  if (getComputedStyle(mes).position === 'static') mes.style.position = 'relative';
+  const mr = mes.getBoundingClientRect(), sr = sp.getBoundingClientRect();
+  b.style.top = `${sr.top - mr.top - mes.clientTop}px`;
+  b.style.left = `${sr.left - mr.left - mes.clientLeft}px`;
+  b.style.width = `${sr.width}px`;
+}
+
+const resized = new ResizeObserver(entries => { for (const e of entries) place(e.target); });
+
+function clearMessage(mes) {
+  mes.querySelectorAll('.ascii-birds-spacer').forEach(n => n.remove());
+  if (mes._abBanner) { dropBanner(mes._abBanner); mes._abBanner = null; resized.unobserve(mes); }
+  const prev = mes.previousElementSibling;
+  if (prev && prev.classList.contains('ascii-birds-banner')) dropBanner(prev);
+}
 
 let queued = false;
 function sync() {
@@ -126,17 +171,31 @@ function sync() {
   const s = settings();
   document.documentElement.style.setProperty('--ascii-birds-height', `${s.height}px`);
   const messages = [...chat.children].filter(n => n.classList.contains('mes'));
-  const keep = new Set();
   for (const mes of messages) {
-    if (!wanted(mes, s)) continue;
-    const anchor = anchorOf(mes, s);
-    const prev = anchor.previousElementSibling;
-    if (prev && prev.classList.contains('ascii-birds-banner')) keep.add(prev);
-    else { const b = makeBanner(); anchor.before(b); keep.add(b); }
+    if (!wanted(mes, s)) { clearMessage(mes); continue; }
+    if (s.place === 'message') {
+      mes.querySelectorAll('.ascii-birds-spacer').forEach(n => n.remove());
+      if (mes._abBanner) { dropBanner(mes._abBanner); mes._abBanner = null; resized.unobserve(mes); }
+      const prev = mes.previousElementSibling;
+      if (!(prev && prev.classList.contains('ascii-birds-banner'))) mes.before(makeBanner());
+      continue;
+    }
+    const prev = mes.previousElementSibling;
+    if (prev && prev.classList.contains('ascii-birds-banner')) dropBanner(prev);
+    if (!spacerFor(mes)) continue;
+    if (!mes._abBanner || mes._abBanner.parentElement !== mes) {
+      const b = makeBanner();
+      b.classList.add('ascii-birds-float');
+      mes.append(b);
+      mes._abBanner = b;
+      resized.observe(mes);
+    }
+    place(mes);
   }
-  // Anything else (a deleted message's banner, the old placement, a switched-off message) goes.
-  for (const b of banners()) {
-    if (!keep.has(b) || !isAnchor(b.nextElementSibling)) dropBanner(b);
+  // In-flow banners left without their message go.
+  for (const b of chat.querySelectorAll(':scope > .ascii-birds-banner')) {
+    const next = b.nextElementSibling;
+    if (!next || !next.classList.contains('mes') || s.place !== 'message' || !wanted(next, s)) dropBanner(b);
   }
 }
 const queueSync = () => { if (!queued) { queued = true; requestAnimationFrame(sync); } };
@@ -162,7 +221,7 @@ function settingsHtml() {
         </select>
         <label for="ascii_birds_place">放在</label>
         <select id="ascii_birds_place" class="text_pole">
-          <option value="text">头像下面、正文上面</option>
+          <option value="text">正文文字上面（图片、状态栏下面）</option>
           <option value="message">整条消息上面</option>
         </select>
         <label for="ascii_birds_style">字符风格</label>
@@ -209,7 +268,9 @@ function init() {
   }
 
   const chat = document.getElementById('chat');
-  if (chat) new MutationObserver(queueSync).observe(chat, { childList: true });
+  // Messages come and go, and their text is rewritten while a reply streams in.
+  if (chat) new MutationObserver(queueSync).observe(chat, { childList: true, subtree: true, characterData: true });
+  addEventListener('resize', queueSync);
   const { eventSource, event_types } = st();
   if (eventSource && event_types) {
     for (const ev of ['CHAT_CHANGED', 'MESSAGE_RECEIVED', 'MESSAGE_SENT', 'MESSAGE_DELETED', 'CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED']) {
