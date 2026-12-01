@@ -1,0 +1,12 @@
+{
+  "display_name": "字符鸟群 ASCII Birds",
+  "loading_order": 100,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Bvli1-15",
+  "version": "1.0.0",
+  "homePage": "https://github.com/Bvli1-15/SillyTavern-AsciiBirds",
+  "auto_update": true
+}

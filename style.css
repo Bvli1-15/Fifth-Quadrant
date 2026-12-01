@@ -1,0 +1,41 @@
+/* 字符鸟群: the banner above the first message. Background, border and blur come from the theme. */
+.ascii-birds-banner {
+  position: relative;
+  height: var(--ascii-birds-height, 160px);
+  margin: 4px 0 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--SmartThemeBlurTintColor);
+  border: 1px solid var(--SmartThemeBorderColor);
+  backdrop-filter: blur(var(--SmartThemeBlurStrength, 0px));
+  -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 0px));
+  flex-shrink: 0;
+}
+
+.ascii-birds-banner iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color-scheme: normal;
+}
+
+/* 跟随手机日夜间: the banner's own paper colours instead of the theme's. */
+.ascii-birds-banner.ascii-birds-own {
+  background: #f8f8f6;
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  .ascii-birds-banner.ascii-birds-own {
+    background: #0a0a0b;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+}
+
+.ascii-birds-settings .inline-drawer-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
