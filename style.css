@@ -8,7 +8,7 @@
   margin: 6px 0 10px;
   overflow: hidden;
   flex-shrink: 0;
-  /* Clear by default, and the edges fade out, so grid and birds melt into the page. */
+  /* Clear, with edges that fade out, so grid and birds melt into the page. */
   background: transparent;
   border: 0;
   -webkit-mask-image:
@@ -19,17 +19,6 @@
     linear-gradient(to right, transparent, #000 12%, #000 88%, transparent),
     linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
   mask-composite: intersect;
-}
-
-/* 主题色块: the theme's panel tint, border and blur, with hard edges. */
-.ascii-birds-banner.ascii-birds-tint {
-  border-radius: 12px;
-  background: var(--SmartThemeBlurTintColor);
-  border: 1px solid var(--SmartThemeBorderColor);
-  backdrop-filter: blur(var(--SmartThemeBlurStrength, 0px));
-  -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 0px));
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 
 .ascii-birds-banner iframe {

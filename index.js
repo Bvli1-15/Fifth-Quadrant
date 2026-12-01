@@ -7,30 +7,33 @@
 const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 const STYLE_NAMES = ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'];
-const DEFAULTS = { enabled: true, where: 'all', place: 'text', height: 160, style: 2, paper: true, backdrop: 'clear' };
+const DEFAULTS = { enabled: true, where: 'all', place: 'text', height: 160, style: 2, paper: true };
 
 const st = () => SillyTavern.getContext();
 
 function settings() {
   const all = st().extensionSettings;
   all[MODULE] = Object.assign({}, DEFAULTS, all[MODULE] || {});
+  // Options that no longer exist fall back to the defaults.
+  if (!['all', 'ai'].includes(all[MODULE].where)) all[MODULE].where = 'all';
+  delete all[MODULE].backdrop;
+  delete all[MODULE].colors;
   return all[MODULE];
 }
 const save = () => st().saveSettingsDebounced();
 
 let lastColors = '';
 
-// The theme's text colour for the ink; for the paper (what far birds fade toward), the panel tint
-// when the banner shows it, otherwise the chat tint that sits behind the messages.
+// The theme's text colour for the ink; for the paper (what far birds fade toward), the chat tint
+// that sits behind the messages.
 // With no readable theme colours the flock falls back to the phone's light or dark.
 function themeColors() {
-  const s = settings();
   const cs = getComputedStyle(document.body);
   const tint = cs.getPropertyValue('--SmartThemeBlurTintColor').trim();
   const chat = cs.getPropertyValue('--SmartThemeChatTintColor').trim();
   const ink = cs.getPropertyValue('--SmartThemeBodyColor').trim();
   if (!ink) return null;
-  return { bg: s.backdrop === 'tint' ? tint : (chat || tint), ink };
+  return { bg: chat || tint, ink };
 }
 
 const banners = () => document.querySelectorAll('#chat .ascii-birds-banner');
@@ -102,9 +105,8 @@ function dropBanner(el) {
 // ── placement ───────────────────────────────────────────────────────────
 // 'text': inside the message, under the avatar and name, right before the message text.
 // 'message': before the whole message.
-function wanted(mes, first, s) {
+function wanted(mes, s) {
   if (!s.enabled) return false;
-  if (s.where === 'first') return mes === first;
   if (s.where === 'ai') return mes.getAttribute('is_user') !== 'true' && mes.getAttribute('is_system') !== 'true';
   return true;
 }
@@ -124,10 +126,9 @@ function sync() {
   const s = settings();
   document.documentElement.style.setProperty('--ascii-birds-height', `${s.height}px`);
   const messages = [...chat.children].filter(n => n.classList.contains('mes'));
-  const first = messages[0];
   const keep = new Set();
   for (const mes of messages) {
-    if (!wanted(mes, first, s)) continue;
+    if (!wanted(mes, s)) continue;
     const anchor = anchorOf(mes, s);
     const prev = anchor.previousElementSibling;
     if (prev && prev.classList.contains('ascii-birds-banner')) keep.add(prev);
@@ -135,8 +136,7 @@ function sync() {
   }
   // Anything else (a deleted message's banner, the old placement, a switched-off message) goes.
   for (const b of banners()) {
-    if (!keep.has(b) || !isAnchor(b.nextElementSibling)) { dropBanner(b); continue; }
-    b.classList.toggle('ascii-birds-tint', s.backdrop === 'tint');
+    if (!keep.has(b) || !isAnchor(b.nextElementSibling)) dropBanner(b);
   }
 }
 const queueSync = () => { if (!queued) { queued = true; requestAnimationFrame(sync); } };
@@ -157,9 +157,8 @@ function settingsHtml() {
         </label>
         <label for="ascii_birds_where">位置</label>
         <select id="ascii_birds_where" class="text_pole">
-          <option value="all">每条消息上方</option>
-          <option value="ai">只在角色消息上方</option>
-          <option value="first">只在第一条消息上方</option>
+          <option value="all">每条消息</option>
+          <option value="ai">只有角色消息</option>
         </select>
         <label for="ascii_birds_place">放在</label>
         <select id="ascii_birds_place" class="text_pole">
@@ -173,11 +172,6 @@ function settingsHtml() {
         <label class="checkbox_label" for="ascii_birds_paper">
           <input type="checkbox" id="ascii_birds_paper"><span>方格纸和远处的小鸟</span>
         </label>
-        <label for="ascii_birds_backdrop">背景</label>
-        <select id="ascii_birds_backdrop" class="text_pole">
-          <option value="clear">透明，边缘淡出，融进主题</option>
-          <option value="tint">主题色块（带边框）</option>
-        </select>
         <small>鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。</small>
       </div>
     </div>
@@ -194,7 +188,6 @@ function bindSettings() {
   $('ascii_birds_height_value').textContent = `${s.height}px`;
   $('ascii_birds_paper').checked = s.paper;
   $('ascii_birds_place').value = s.place;
-  $('ascii_birds_backdrop').value = s.backdrop;
 
   $('ascii_birds_enabled').addEventListener('change', e => { settings().enabled = e.target.checked; save(); sync(); });
   $('ascii_birds_where').addEventListener('change', e => { settings().where = e.target.value; save(); sync(); });
@@ -206,7 +199,6 @@ function bindSettings() {
   });
   $('ascii_birds_paper').addEventListener('change', e => { settings().paper = e.target.checked; save(); eachApi(a => a.setPaper(settings().paper)); });
   $('ascii_birds_place').addEventListener('change', e => { settings().place = e.target.value; save(); sync(); });
-  $('ascii_birds_backdrop').addEventListener('change', e => { settings().backdrop = e.target.value; save(); sync(); pushColors(true); });
 }
 
 function init() {
