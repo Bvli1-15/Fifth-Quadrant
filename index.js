@@ -7,7 +7,7 @@
 const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 const STYLE_NAMES = ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'];
-const DEFAULTS = { enabled: true, where: 'all', height: 160, style: 2, paper: true, colors: 'theme' };
+const DEFAULTS = { enabled: true, where: 'all', height: 160, style: 2, paper: true, colors: 'theme', backdrop: 'clear' };
 
 const st = () => SillyTavern.getContext();
 
@@ -20,12 +20,16 @@ const save = () => st().saveSettingsDebounced();
 
 let lastColors = '';
 
-// The theme's panel tint for the background, its text colour for the ink.
+// The theme's text colour for the ink; for the paper (what far birds fade toward), the panel tint
+// when the banner shows it, otherwise the chat tint that sits behind the messages.
 function themeColors() {
-  if (settings().colors === 'system') return null;
+  const s = settings();
+  if (s.colors === 'system') return null;
   const cs = getComputedStyle(document.body);
+  const tint = cs.getPropertyValue('--SmartThemeBlurTintColor').trim();
+  const chat = cs.getPropertyValue('--SmartThemeChatTintColor').trim();
   return {
-    bg: cs.getPropertyValue('--SmartThemeBlurTintColor').trim(),
+    bg: s.backdrop === 'tint' ? tint : (chat || tint),
     ink: cs.getPropertyValue('--SmartThemeBodyColor').trim(),
   };
 }
@@ -126,6 +130,7 @@ function sync() {
     const next = b.nextElementSibling;
     if (!next || !next.classList.contains('mes')) { dropBanner(b); continue; }
     b.classList.toggle('ascii-birds-own', own);
+    b.classList.toggle('ascii-birds-tint', !own && s.backdrop === 'tint');
   }
 }
 const queueSync = () => { if (!queued) { queued = true; requestAnimationFrame(sync); } };
@@ -162,7 +167,12 @@ function settingsHtml() {
           <option value="theme">跟随酒馆主题</option>
           <option value="system">跟随手机日夜间</option>
         </select>
-        <small>点一下鸟群会惊飞。</small>
+        <label for="ascii_birds_backdrop">背景</label>
+        <select id="ascii_birds_backdrop" class="text_pole">
+          <option value="clear">透明，融进主题</option>
+          <option value="tint">主题色块（带边框）</option>
+        </select>
+        <small>点一下鸟群会惊飞。“跟随手机日夜间”时用自己的纸色，没有边框。</small>
       </div>
     </div>
   </div>`;
@@ -178,6 +188,7 @@ function bindSettings() {
   $('ascii_birds_height_value').textContent = `${s.height}px`;
   $('ascii_birds_paper').checked = s.paper;
   $('ascii_birds_colors').value = s.colors;
+  $('ascii_birds_backdrop').value = s.backdrop;
 
   $('ascii_birds_enabled').addEventListener('change', e => { settings().enabled = e.target.checked; save(); sync(); });
   $('ascii_birds_where').addEventListener('change', e => { settings().where = e.target.value; save(); sync(); });
@@ -189,6 +200,7 @@ function bindSettings() {
   });
   $('ascii_birds_paper').addEventListener('change', e => { settings().paper = e.target.checked; save(); eachApi(a => a.setPaper(settings().paper)); });
   $('ascii_birds_colors').addEventListener('change', e => { settings().colors = e.target.value; save(); sync(); pushColors(true); });
+  $('ascii_birds_backdrop').addEventListener('change', e => { settings().backdrop = e.target.value; save(); sync(); pushColors(true); });
 }
 
 function init() {
