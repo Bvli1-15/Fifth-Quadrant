@@ -62,3 +62,9 @@ SOFTWARE.
 ## Geist Mono
 
 页面通过 Google Fonts 在线加载 Geist Mono（SIL Open Font License 1.1，© The Geist Project Authors），字体文件不包含在本仓库中。离线时会回退到系统自带的等宽字体。
+
+## 字符海洋（`ocean.html`）
+
+鲸、锤头鲨、魔鬼鱼的身体与光照取自作者本人的 [Vuoto/lit-glyphs](https://github.com/Bvli1-15/Vuoto/tree/main/lit-glyphs)（MIT），七种字符风格（四分块、点数密度、骰子、八卦、水纹、箭头流向、汉字）也来自那里。小鱼的形状、所有动物的自由游动（漫游、转身、躲开彼此、鲨鱼追鱼群、鱼群的分离 / 对齐 / 聚合与惊慌传递）、点击涟漪，以及把几种动物放进同一片海的做法，是为这个插件新写的。
+
+鱼群运动用的是通用的 Reynolds boids 思路，与 ascii-sharks 一脉相承。

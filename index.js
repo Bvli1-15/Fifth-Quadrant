@@ -1,13 +1,21 @@
-// 字符鸟群 for SillyTavern: a banner of the character flock above chat messages.
-// The flock itself is birds.html, run in an iframe; this file places the banners, keeps them in step
+// 字符鸟群 · 字符海洋 for SillyTavern: a banner above the prose of each chat message.
+// Two scenes, each run in an iframe: birds.html (the flock) and ocean.html (whale, hammerhead, manta
+// and small fish schools, from Vuoto/lit-glyphs). This file places the banners, keeps them in step
 // with the SillyTavern theme, and adds a settings drawer under Extensions.
-// Only banners near the screen hold a live flock, so a long chat stays light.
+// Only banners near the screen hold a live scene, so a long chat stays light.
 // Rendering after stackedlol/ascii-sharks (MIT, (c) 2026 drewdi); see THIRD_PARTY_NOTICES.md.
 
 const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
-const STYLE_NAMES = ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'];
-const DEFAULTS = { enabled: true, where: 'all', place: 'text', height: 160, style: 2, paper: true };
+const SCENES = {
+  ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '海底光斑和海雪',
+    styles: ['四分块', '点数密度', '骰子', '八卦', '水纹', '箭头流向', '汉字'],
+    note: '鲸、锤头鲨、魔鬼鱼和小鱼群在水里游，颜色取主题文字色。点一下水面，鱼群会散开，鲨鱼会冲过去。' },
+  birds: { file: 'birds.html', title: '字符鸟群', key: 'style', paper: '方格纸和远处的小鸟',
+    styles: ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'],
+    note: '鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。' },
+};
+const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 0, paper: true };
 
 const st = () => SillyTavern.getContext();
 
@@ -16,11 +24,14 @@ function settings() {
   all[MODULE] = Object.assign({}, DEFAULTS, all[MODULE] || {});
   // Options that no longer exist fall back to the defaults.
   if (!['all', 'ai'].includes(all[MODULE].where)) all[MODULE].where = 'all';
+  if (!SCENES[all[MODULE].scene]) all[MODULE].scene = 'ocean';
   delete all[MODULE].backdrop;
   delete all[MODULE].colors;
   return all[MODULE];
 }
 const save = () => st().saveSettingsDebounced();
+const scene = () => SCENES[settings().scene];
+const sceneStyle = () => Math.min(scene().styles.length - 1, Math.max(0, Number(settings()[scene().key]) || 0));
 
 let lastColors = '';
 
@@ -37,7 +48,7 @@ function themeColors() {
 }
 
 const banners = () => document.querySelectorAll('#chat .ascii-birds-banner');
-const apiOf = frame => { try { return frame?.contentWindow?.asciiBirds || null; } catch { return null; } };
+const apiOf = frame => { try { const w = frame?.contentWindow; return w?.asciiOcean || w?.asciiBirds || null; } catch { return null; } };
 const eachApi = fn => { for (const b of banners()) { const a = apiOf(b._frame); if (a) fn(a, b); } };
 
 function pushColors(force) {
@@ -63,16 +74,16 @@ const onScreen = new IntersectionObserver(entries => {
 
 function attach(banner) {
   if (banner._frame) return;
-  const s = settings();
+  const s = settings(), sc = scene();
   const frame = document.createElement('iframe');
-  frame.title = '字符鸟群';
+  frame.title = sc.title;
   frame.setAttribute('tabindex', '-1');
-  frame.src = `${FOLDER}birds.html?embed=1&style=${s.style}&paper=${s.paper ? 1 : 0}`;
+  frame.src = `${FOLDER}${sc.file}?embed=1&style=${sceneStyle()}&paper=${s.paper ? 1 : 0}`;
   frame.addEventListener('load', () => {
     const a = apiOf(frame);
     if (!a) return;
     const cur = settings();
-    a.setStyle(cur.style);
+    a.setStyle(sceneStyle());
     a.setPaper(cur.paper);
     a.setTheme(themeColors());
     a.setPaused(!banner._visible);
@@ -202,18 +213,22 @@ const queueSync = () => { if (!queued) { queued = true; requestAnimationFrame(sy
 
 // ── settings drawer ─────────────────────────────────────────────────────
 function settingsHtml() {
-  const opts = STYLE_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
   return `
   <div class="ascii-birds-settings">
     <div class="inline-drawer">
       <div class="inline-drawer-toggle inline-drawer-header">
-        <b>字符鸟群</b>
+        <b>字符海洋 · 鸟群</b>
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
       </div>
       <div class="inline-drawer-content">
         <label class="checkbox_label" for="ascii_birds_enabled">
-          <input type="checkbox" id="ascii_birds_enabled"><span>显示鸟群横幅</span>
+          <input type="checkbox" id="ascii_birds_enabled"><span>显示横幅</span>
         </label>
+        <label for="ascii_birds_scene">画面</label>
+        <select id="ascii_birds_scene" class="text_pole">
+          <option value="ocean">字符海洋（鲸、锤头鲨、魔鬼鱼、鱼群）</option>
+          <option value="birds">字符鸟群</option>
+        </select>
         <label for="ascii_birds_where">位置</label>
         <select id="ascii_birds_where" class="text_pole">
           <option value="all">每条消息</option>
@@ -225,32 +240,55 @@ function settingsHtml() {
           <option value="message">整条消息上面</option>
         </select>
         <label for="ascii_birds_style">字符风格</label>
-        <select id="ascii_birds_style" class="text_pole">${opts}</select>
+        <select id="ascii_birds_style" class="text_pole"></select>
         <label for="ascii_birds_height">高度 <span id="ascii_birds_height_value"></span></label>
         <input type="range" id="ascii_birds_height" min="80" max="320" step="10">
         <label class="checkbox_label" for="ascii_birds_paper">
-          <input type="checkbox" id="ascii_birds_paper"><span>方格纸和远处的小鸟</span>
+          <input type="checkbox" id="ascii_birds_paper"><span id="ascii_birds_paper_label"></span>
         </label>
-        <small>鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。</small>
+        <small id="ascii_birds_note"></small>
       </div>
     </div>
   </div>`;
+}
+
+// The parts of the drawer that change with the scene.
+function showScene() {
+  const $ = id => document.getElementById(id), sc = scene();
+  $('ascii_birds_style').innerHTML = sc.styles.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+  $('ascii_birds_style').value = String(sceneStyle());
+  $('ascii_birds_paper_label').textContent = sc.paper;
+  $('ascii_birds_note').textContent = sc.note;
+}
+
+// A new scene: every banner starts again with the other page.
+function rebuild() {
+  const chat = document.getElementById('chat');
+  if (chat) for (const mes of chat.querySelectorAll(':scope > .mes')) clearMessage(mes);
+  lastColors = '';
+  sync();
 }
 
 function bindSettings() {
   const s = settings();
   const $ = id => document.getElementById(id);
   $('ascii_birds_enabled').checked = s.enabled;
+  $('ascii_birds_scene').value = s.scene;
   $('ascii_birds_where').value = s.where;
-  $('ascii_birds_style').value = String(s.style);
   $('ascii_birds_height').value = String(s.height);
   $('ascii_birds_height_value').textContent = `${s.height}px`;
   $('ascii_birds_paper').checked = s.paper;
   $('ascii_birds_place').value = s.place;
+  showScene();
 
   $('ascii_birds_enabled').addEventListener('change', e => { settings().enabled = e.target.checked; save(); sync(); });
+  $('ascii_birds_scene').addEventListener('change', e => { settings().scene = e.target.value; save(); showScene(); rebuild(); });
   $('ascii_birds_where').addEventListener('change', e => { settings().where = e.target.value; save(); sync(); });
-  $('ascii_birds_style').addEventListener('change', e => { settings().style = Number(e.target.value); save(); eachApi(a => a.setStyle(settings().style)); });
+  $('ascii_birds_style').addEventListener('change', e => {
+    const cur = settings();                // settings() hands back a fresh object each call: write to one
+    cur[SCENES[cur.scene].key] = Number(e.target.value); save();
+    eachApi(a => a.setStyle(sceneStyle()));
+  });
   $('ascii_birds_height').addEventListener('input', e => {
     settings().height = Number(e.target.value);
     $('ascii_birds_height_value').textContent = `${settings().height}px`;
