@@ -72,7 +72,7 @@ const HV = (() => { const x = L.x, y = L.y, z = L.z + 1, l = Math.hypot(x, y, z)
    ALB (albedo), SPEC and SPOW (highlight). S is the animal being drawn.
    Shapes from Vuoto/lit-glyphs: whale/, shark/, manta/. The fish is new.
    ====================================================================================== */
-let S = null, ALB = 0.4, SPEC = 0.2, SPOW = 20, MINW = 0.01;
+let S = null, ALB = 0.4, SPEC = 0.2, SPOW = 20, MINW = 0.01, THIN = 0;          // THIN: a part narrower than a cell
 function spline(K, x) {
   let i = 0; while (i < K.length - 2 && x > K[i + 1][0]) i++;
   const p0 = K[Math.max(0, i - 1)], p1 = K[i], p2 = K[i + 1], p3 = K[Math.min(K.length - 1, i + 2)];
@@ -138,11 +138,13 @@ const SHARK_K = [[-0.32, 0.012], [-0.25, 0.02], [-0.15, 0.036], [-0.02, 0.058], 
 // the swimming wave: the hammer sweeps a little, the swing grows toward the tail and runs backward;
 // on top of it the body lies along the path the head has just swum (see followTrail)
 const sWave = x => S.amp * (0.3 + 0.7 * Math.pow(clamp((0.42 - x) / 0.97), 1.6)) * Math.sin(S.ph + 6.2 * x) + trailOff(x);
-const TRAIL_N = 48, TRAIL_X0 = 0.47, TRAIL_DX = 1.06 / TRAIL_N;
+// The remembered path is sampled from x0 (front) back to x1 (tail end), in body units.
+const TRAIL_N = 48, TRAIL_RANGE = {shark: [0.47, -0.59], manta: [0, -1.0]};
 function trailOff(x) {
   const o = S.off;
   if (!o) return 0;
-  const f = clamp((TRAIL_X0 - x) / TRAIL_DX, 0, TRAIL_N), k = Math.min(TRAIL_N - 1, Math.floor(f));
+  const [x0, x1] = TRAIL_RANGE[S.kind], dx = (x0 - x1) / TRAIL_N;
+  const f = clamp((x0 - x) / dx, 0, TRAIL_N), k = Math.min(TRAIL_N - 1, Math.floor(f));
   return o[k] + (o[k + 1] - o[k]) * (f - k);
 }
 function shark(x, y) {
@@ -217,6 +219,8 @@ function shark(x, y) {
 // bottom the wings are nearly flat. One clear squeeze per beat, rather than two small ones.
 const mantaLift = (x, sp) => S.A * (0.55 + Math.sin(S.ph + 2.4 * x - 1.1 * sp));
 function manta(x, y) {
+  // banking into a turn: the inside wing foreshortens, the outside one spreads
+  y /= 1 - Math.sign(y) * S.bank;
   const ya = Math.abs(y);
   let s = ya;
   for (let k = 0; k < 3; k++) { const a = Math.abs(mantaLift(x, s)) + 1e-4; s = Math.sinh(2 * a * ya) / (2 * a); }
@@ -246,10 +250,10 @@ function manta(x, y) {
     const d = dx * dx + dy * dy;
     if (d < 1) { tk = Math.max(tk, 0.026 * Math.sqrt(1 - d) + 0.008); ALB = 0.42; }
   }
-  if (x < -0.34 && x > -0.98) {                                                        // whip tail, trailing a slow wave
-    const u = (-0.34 - x) / 0.64, w = Math.max(MINW, 0.016 * (1 - 0.75 * u));
-    const yt = Math.abs(y - 0.035 * u * u * Math.sin(1.3 * S.ph + 7 * x));
-    if (yt < w) { tk = Math.max(tk, 0.02 * (1 - 0.6 * u) * Math.sqrt(1 - (yt / w) ** 2)); ALB = 0.45; }
+  if (x < -0.34 && x > -1.0) {                                                         // whip tail: it trails the path the disc
+    const u = (-0.34 - x) / 0.66, w = Math.max(MINW, 0.016 * (1 - 0.75 * u));       // swam, and a wave runs root to tip
+    const yt = Math.abs(y - trailOff(x) - 0.075 * Math.pow(u, 1.4) * Math.sin(1.1 * S.ph - 5.5 * u));
+    if (yt < w && tk < 0.012) { tk = Math.max(tk, 0.02 * (1 - 0.6 * u) * Math.sqrt(1 - (yt / w) ** 2)); ALB = 0.62; THIN = 1; }
   }
   if (tk < 0) return -9;
   SPEC = 0.4; SPOW = 30;
@@ -291,7 +295,7 @@ function fish(x, y) {
    ====================================================================================== */
 const KIND = {
   whale: {shape: whale, rad: 0.66, dim: 0.72, cruise: 0.085, maxTurn: 0.38, wander: 0.5, wf: 0.11, flat: 0.55, fear: 0.42, scare: 0.35, uturn: 0.25},
-  manta: {shape: manta, rad: 1.0, dim: 0.86, cruise: 0.56, maxTurn: 0.9, wander: 0.8, wf: 0.17, flat: 0.35, fear: 0.9, scare: 0.5, uturn: 0.4},
+  manta: {shape: manta, rad: 1.32, dim: 0.86, cruise: 0.56, maxTurn: 0.9, wander: 0.8, wf: 0.17, flat: 0.35, fear: 0.9, scare: 0.5, uturn: 0.4},
   shark: {shape: shark, rad: 0.62, dim: 1.0, cruise: 0.24, maxTurn: 0.9, wander: 0.7, wf: 0.14, flat: 0.3, fear: 0.6, scare: 1.0, uturn: 0.55},
 };
 let W = 0, H = 0, U = 160, Lf = 20, C = 40;
@@ -305,7 +309,7 @@ function makeBig(kind, size, x, y, th) {
   return {kind, K, shape: K.shape, rad: K.rad, dim: K.dim, L: size, x, y, th, v: K.cruise * size, turn: 0, sy: 1,
     ph: rnd(0, TAU), amp: 0.04, fin: rnd(0, TAU), bend: 0, A: 0.15, roll: 0, flash: 0,
     boost: 0, p1: rnd(0, TAU), p2: rnd(0, TAU), out: size * rnd(0.6, 1.4), wasIn: true,
-    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0, trail: [], off: null,
+    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0, trail: [], off: null, bank: 0,
     layer: kind === 'shark' ? 1 : 0, fq: 1, spook: null, spookT: 0,
     gliding: false, glideT: rnd(2, 6), lead: null, leadT: rnd(3, 8)};
 }
@@ -452,6 +456,8 @@ function stepBig(e, dt, T) {
     e.A += ((e.gliding ? 0.05 : 0.64 + 0.08 * e.boost) - e.A) * Math.min(1, dt * 1.6);  // at the top the tips stand near 65°
     e.ph += dt * 2.5 * e.fq * (0.55 + 0.5 * pace) * (e.gliding ? 0.4 : 1);
     e.roll = clamp(-e.turn * 0.45, -0.32, 0.32);
+    e.bank = clamp(e.turn * 0.5, -0.3, 0.3);
+    followTrail(e);
   }
 }
 
@@ -460,16 +466,16 @@ function stepBig(e, dt, T) {
 // its own distance back. off[k] is how far it sits to the side of the straight body line, in body
 // lengths, so the shape function bends along it.
 function followTrail(e) {
-  const c = Math.cos(e.th), s = Math.sin(e.th), Lw = e.L;
+  const c = Math.cos(e.th), s = Math.sin(e.th), Lw = e.L, [x0, x1] = TRAIL_RANGE[e.kind];
   const tr = e.trail;
   if (!tr.length) for (let k = 0; k <= 30; k++) tr.push({x: e.x - c * k * Lw / 40, y: e.y - s * k * Lw / 40});
   if (Math.hypot(e.x - tr[0].x, e.y - tr[0].y) > Lw / 120) tr.unshift({x: e.x, y: e.y});
   let acc = 0;
-  for (let i = 1; i < tr.length; i++) { acc += Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y); if (acc > 0.75 * Lw) { tr.length = i + 1; break; } }
+  for (let i = 1; i < tr.length; i++) { acc += Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y); if (acc > (-x1 + 0.15) * Lw) { tr.length = i + 1; break; } }
   if (!e.off) e.off = new Float32Array(TRAIL_N + 1);
   let px = e.x, py = e.y, i = 0, done = 0;
   for (let k = 0; k <= TRAIL_N; k++) {
-    const x = TRAIL_X0 - k * TRAIL_DX;
+    const x = x0 - k * (x0 - x1) / TRAIL_N;
     if (x >= 0) { e.off[k] = 0; continue; }
     let want = -x * Lw - done;
     while (want > 0 && i < tr.length) {
@@ -479,6 +485,10 @@ function followTrail(e) {
     }
     if (want > 0) { px -= c * want; py -= s * want; done += want; }        // past the remembered path: straight on back
     e.off[k] = clamp(((px - e.x) * -s + (py - e.y) * c) / Lw, -0.16, 0.16);
+  }
+  if (e.kind === 'manta') {                                              // the disc is rigid: the whip hangs from its root
+    const kr = Math.round((x0 + 0.34) / ((x0 - x1) / TRAIL_N)), root = e.off[kr];
+    for (let k = 0; k <= TRAIL_N; k++) e.off[k] = k < kr ? 0 : clamp((e.off[k] - root) * 1.25, -0.3, 0.3);
   }
 }
 
@@ -631,10 +641,10 @@ function splash(x, y, T) {
    Light and glyphs: every half cell gets a height from whichever animal is on top; the
    normal comes from neighbouring heights of the same animal; brightness picks the glyph.
    ====================================================================================== */
-let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY;
+let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT;
 function alloc(n) {
   GH = new Float32Array(n); GA = new Float32Array(n); GS = new Float32Array(n); GP = new Float32Array(n);
-  GI = new Uint16Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n);
+  GI = new Uint16Array(n); GT = new Uint8Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n);
 }
 function caustic(X, Y, T) {
   const a = Math.sin(X * 0.035 + T * 0.8 + Math.sin(Y * 0.027 + T * 0.45) * 2.2);
@@ -653,10 +663,11 @@ function buildGrid(h, T, ents) {
     const J0 = Math.max(0, Math.floor((e.y - R) / h)), J1 = Math.min(NY - 1, Math.ceil((e.y + R) / h));
     for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
       const dx = I * h + h / 2 - e.x, dy = J * h + h / 2 - e.y;
+      THIN = 0;
       const z = e.shape((dx * c + dy * s) / Lw, (-dx * s + dy * c) * ky);
       if (z < -5) continue;
       const o = J * NX + I;
-      GH[o] = z * Lw; GA[o] = ALB; GS[o] = SPEC; GP[o] = SPOW; GI[o] = idx + 1; GD[o] = e.dim;
+      GH[o] = z * Lw; GA[o] = ALB; GS[o] = SPEC; GP[o] = SPOW; GI[o] = idx + 1; GD[o] = e.dim; GT[o] = THIN;
     }
   });
   for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
@@ -792,15 +803,15 @@ function render() {
   const sub = [0, 0, 0, 0];
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const x0 = i * s, y0 = j * s;
-    let n = 0, v = 0, gx = 0, gy = 0, dim = 0;
+    let n = 0, v = 0, gx = 0, gy = 0, dim = 0, thin = 0;
     for (let k = 0; k < 4; k++) {
       const I = 2 * i + (k & 1), J = 2 * j + (k >> 1);
       if (I >= NX || J >= NY) { sub[k] = 0; continue; }
       const o = J * NX + I;
-      if (GI[o]) { n++; v += GV[o]; gx += GX[o]; gy += GY[o]; dim += GD[o]; sub[k] = GV[o]; } else sub[k] = 0;
+      if (GI[o]) { n++; v += GV[o]; gx += GX[o]; gy += GY[o]; dim += GD[o]; sub[k] = GV[o]; thin |= GT[o]; } else sub[k] = 0;
     }
     let c, a, level;
-    if (n >= 2) {
+    if (n >= 2 || thin) {
       v /= n; gx /= n; gy /= n; dim /= n;
       c = {v, gx, gy, ny: -gy / Math.hypot(gx, gy, 1), sub, bg: false};
       let t = clamp((v - LO) / (HI - LO));
