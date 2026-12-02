@@ -207,9 +207,18 @@ function shark(x, y) {
   return z;
 }
 
-/* ---------- manta: unit = half the wingspan; the flap runs from front to back ---------- */
+/* ---------- manta: unit = half the wingspan ----------
+   Each wing bends up along its span, height a·s² (s = distance out from the midline), so the tip
+   rises most. a swings with the stroke; the wave runs from the leading edge back and lags toward the
+   tip, so the wing twists rather than moving as one plate. Seen from straight above, a raised wing is
+   foreshortened: the part at span s shows at asinh(2as)/2a. Invert that to find which part of the
+   wing lies under this point: the span visibly shrinks at the top and bottom of every stroke. */
+const mantaLift = (x, sp) => S.A * Math.sin(S.ph + 2.4 * x - 1.1 * sp);
 function manta(x, y) {
-  const s = Math.abs(y);
+  const ya = Math.abs(y);
+  let s = ya;
+  for (let k = 0; k < 3; k++) { const a = Math.abs(mantaLift(x, s)) + 1e-4; s = Math.sinh(2 * a * ya) / (2 * a); }
+  const lift = mantaLift(x, s);
   let tk = -1;
   if (s <= 1) {
     const q = Math.max(0, s - 0.12) / 0.88, u0 = clamp((s - 0.1) / 0.9);
@@ -235,13 +244,16 @@ function manta(x, y) {
     const d = dx * dx + dy * dy;
     if (d < 1) { tk = Math.max(tk, 0.026 * Math.sqrt(1 - d) + 0.008); ALB = 0.42; }
   }
-  if (x < -0.34 && x > -0.98) {                                                        // whip tail
+  if (x < -0.34 && x > -0.98) {                                                        // whip tail, trailing a slow wave
     const u = (-0.34 - x) / 0.64, w = Math.max(MINW, 0.016 * (1 - 0.75 * u));
-    if (s < w) { tk = Math.max(tk, 0.02 * (1 - 0.6 * u) * Math.sqrt(1 - (s / w) ** 2)); ALB = 0.45; }
+    const yt = Math.abs(y - 0.035 * u * u * Math.sin(1.3 * S.ph + 7 * x));
+    if (yt < w) { tk = Math.max(tk, 0.02 * (1 - 0.6 * u) * Math.sqrt(1 - (yt / w) ** 2)); ALB = 0.45; }
   }
   if (tk < 0) return -9;
   SPEC = 0.4; SPOW = 30;
-  return tk * 1.7 + S.A * s * s * Math.sin(S.ph + 2.4 * x) + S.roll * y * 0.3;
+  // the full bend sets the outline above; the shading takes about half of it, or a wing turned away
+  // from the light goes too dark to read at banner size
+  return tk * 1.7 + 0.5 * lift * s * s + S.roll * y * 0.3;
 }
 
 /* ---------- small fish: a slim silver body and a forked tail that wags ---------- */
@@ -311,7 +323,7 @@ function seed() {
     // a squadron: near ones big and bright, far ones small and faint, each swimming its own way
     const n = clamp(Math.round(W / 170), 3, 8);
     for (let k = 0; k < n; k++) {
-      const z = rnd(0, 1), e = makeBig('manta', U * 0.42 * (0.5 + 0.55 * z), W * (k + rnd(0.15, 0.85)) / n, H * rnd(0.25, 0.75),
+      const z = rnd(0, 1), e = makeBig('manta', U * 0.42 * (0.68 + 0.4 * z), W * (k + rnd(0.15, 0.85)) / n, H * rnd(0.25, 0.75),
         side() + rnd(-0.35, 0.35));                                          // each its own way
       e.dim = 0.5 + 0.5 * z; e.fq = 1.3 - 0.45 * z;                        // small, far ones beat a little faster
       e.v = e.K.cruise * e.L;
@@ -417,7 +429,8 @@ function stepBig(e, dt, T) {
   e.boost = Math.max(0, e.boost - dt / (e.kind === 'whale' ? 3.5 : 2.2));
   const vt = K.cruise * e.L * (1 + 1.6 * e.boost + 0.7 * hunting) * (e.gliding ? 0.82 : 1);
   e.v += (vt - e.v) * Math.min(1, dt * 1.5);
-  const surge = e.kind === 'shark' ? 1 + 0.07 * Math.sin(2 * e.ph) : 1;    // each tail stroke pushes it on a little
+  const surge = e.kind === 'shark' ? 1 + 0.07 * Math.sin(2 * e.ph)          // each tail stroke pushes it on a little
+    : e.kind === 'manta' ? 1 + 0.22 * e.A * Math.sin(e.ph - 1.2) : 1;      // and each downstroke of the wings
   e.x += Math.cos(e.th) * e.v * surge * dt; e.y += Math.sin(e.th) * e.v * surge * dt;
   const pace = e.v / (K.cruise * e.L);
   if (e.kind === 'shark') {
@@ -434,10 +447,9 @@ function stepBig(e, dt, T) {
     e.glideT -= dt;
     if (e.glideT < 0) { e.gliding = !e.gliding; e.glideT = e.gliding ? rnd(1.2, 3) : rnd(3, 7); }
     if (e.boost > 0.3) e.gliding = false;
-    e.A += ((e.gliding ? 0.035 : 0.15 + 0.05 * e.boost) - e.A) * Math.min(1, dt * 1.6);
-    e.ph += dt * 1.7 * e.fq * (0.55 + 0.5 * pace) * (e.gliding ? 0.4 : 1);
+    e.A += ((e.gliding ? 0.06 : 0.62 + 0.1 * e.boost) - e.A) * Math.min(1, dt * 1.6);  // tips rise past 50° in a full stroke
+    e.ph += dt * 1.9 * e.fq * (0.55 + 0.5 * pace) * (e.gliding ? 0.4 : 1);
     e.roll = clamp(-e.turn * 0.45, -0.32, 0.32);
-    e.sy = 1 / Math.sqrt(1 + (1.6 * e.A * Math.sin(e.ph)) ** 2);           // the wings rise, so from above the span shrinks
   }
 }
 
