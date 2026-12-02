@@ -805,18 +805,18 @@ function palette() {
 }
 const inkA = a => INK[Math.round(clamp(a) * NA)];
 
-// 方块阴影 colours: a cool slate ramp instead of the plain ink. Low saturation, a little blue. On a
-// light page it runs from pale grey (faint) to deep slate (strong); on a dark page from dim slate to a
-// pale blue-grey. The brightest highlights take a soft blue.
+// 方块阴影 colours, their own ramp instead of the plain ink. By day a quiet, melancholy grey: barely
+// any colour, a breath of cool, from mist (faint) to a deep smoky grey (strong). By night white: from a
+// soft grey-white to pure white, the brightest highlights pure white.
 const NS = 32;
 let SLATE = [], SLATE_HI = '', patterns = new Map();
 function slatePalette() {
   SLATE = Array.from({length: NS + 1}, (_, k) => {
     const t = k / NS;
-    return paperInk ? `hsl(213,${(14 + 8 * t).toFixed(1)}%,${(86 - 56 * t).toFixed(1)}%)`
-                    : `hsl(212,${(12 + 6 * t).toFixed(1)}%,${(36 + 50 * t).toFixed(1)}%)`;
+    return paperInk ? `hsl(222,${(4 + 3 * t).toFixed(1)}%,${(86 - 54 * t).toFixed(1)}%)`
+                    : `hsl(0,0%,${(64 + 36 * t).toFixed(1)}%)`;
   });
-  SLATE_HI = paperInk ? 'hsl(208,38%,80%)' : 'hsl(205,42%,82%)';
+  SLATE_HI = paperInk ? 'hsl(222,5%,91%)' : '#ffffff';
   patterns = new Map();
 }
 // one 2×2-pixel tile per shade and colour, made on first use
