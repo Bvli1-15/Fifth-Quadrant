@@ -332,7 +332,7 @@ function makeSchool(x, y, n, dir) {
   for (let k = 0; k < n; k++) {
     fishes.push({sc, x: x + rnd(-1, 1) * Lf * 1.6, y: y + rnd(-1, 1) * Lf * 0.9, vx: Math.cos(dir) * C, vy: Math.sin(dir) * C,
       th: dir, turn: 0, ph: rnd(0, TAU), amp: 0.08, bend: 0, flash: 0, alarm: 0, wa: rnd(0, TAU),
-      L: Lf * sc.size * rnd(0.88, 1.1), dim: rnd(0.75, 1), shape: fish, rad: 0.56, sy: 1});
+      L: Lf * sc.size * rnd(0.88, 1.1), dim: rnd(0.75, 1), shape: fish, rad: 0.56, sy: 1, kind: 'fish', rollA: 0, cr: 1, sr: 0});
   }
 }
 function seed() {
@@ -459,12 +459,16 @@ function stepBig(e, dt, T) {
   if (e.kind === 'shark') {
     e.ph += dt * TAU * 0.8 * (0.6 + 0.55 * pace);
     e.amp = 0.042 + 0.03 * Math.min(1, e.boost + 0.5 * hunting);
+    e.rollA += (clamp(e.turn * 0.75, -0.44, 0.44) - e.rollA) * Math.min(1, dt * 3);     // banks up to ~25°
+    e.cr = Math.cos(e.rollA); e.sr = Math.sin(e.rollA);
     followTrail(e);
   } else if (e.kind === 'whale') {
     e.ph += dt * TAU * 0.22 * (0.5 + 0.6 * pace);
     e.amp = 0.04 + 0.03 * e.boost;
     e.fin += dt * (0.7 + 0.6 * e.boost);
     e.bend = clamp(-e.turn * 0.12, -0.05, 0.05);
+    e.rollA += (clamp(e.turn * 1.1, -0.35, 0.35) - e.rollA) * Math.min(1, dt * 1.5);    // a slow, heavy lean, ~20°
+    e.cr = Math.cos(e.rollA); e.sr = Math.sin(e.rollA);
   } else {
     // a few beats, then wings held out in a glide; a fright ends any glide
     e.glideT -= dt;
@@ -601,6 +605,8 @@ function stepFish(dt, T) {
     f.amp = 0.06 + 0.05 * Math.min(1, f.alarm + Math.abs(f.turn) * 0.1);
     f.bend = clamp(-f.turn * 0.04, -0.16, 0.16);
     f.flash = Math.min(0.35, Math.abs(f.turn) * 0.06);
+    f.rollA += (clamp(f.turn * 0.1, -0.6, 0.6) - f.rollA) * Math.min(1, dt * 8);        // a sharp turn tips it right over
+    f.cr = Math.cos(f.rollA); f.sr = Math.sin(f.rollA);
   }
 }
 
@@ -693,7 +699,23 @@ function buildGrid(h, T, ents) {
     for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
       const dx = I * h + h / 2 - e.x, dy = J * h + h / 2 - e.y;
       THIN = 0;
-      const z = e.shape((dx * c + dy * s) / Lw, (-dx * s + dy * c) * ky);
+      const bx = (dx * c + dy * s) / Lw, by = (-dx * s + dy * c) * ky;
+      let z;
+      if (Math.abs(e.sr) > 0.02 && e.kind !== 'manta') {
+        // Roll (the manta does its own, with its bent wings): a body point at side Y and height z shows
+        // at y = Y·cosφ + z·sinφ. One correction step finds the Y under this point; the height toward
+        // us is then −Y·sinφ + z·cosφ, so the side turned to the light brightens, fins lift and dip.
+        let Y = by / e.cr;
+        z = e.shape(bx, Y);
+        if (z > -5) {
+          // the correction only matters in a real lean, and never on a fish a few cells long
+          if (Math.abs(e.sr) > 0.1 && e.kind !== 'fish') {
+            const a0 = ALB, s0 = SPEC, p0 = SPOW, t0 = THIN, Y1 = (by - z * e.sr) / e.cr, z1 = e.shape(bx, Y1);
+            if (z1 > -5) { Y = Y1; z = z1; } else { ALB = a0; SPEC = s0; SPOW = p0; THIN = t0; }
+          }
+          z = z * e.cr - Y * e.sr * 0.75;
+        }
+      } else z = e.shape(bx, by);
       if (z < -5) continue;
       const o = J * NX + I;
       GH[o] = z * Lw; GA[o] = ALB; GS[o] = SPEC; GP[o] = SPOW; GI[o] = idx + 1; GD[o] = e.dim; GT[o] = THIN;
