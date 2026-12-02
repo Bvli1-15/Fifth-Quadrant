@@ -6,7 +6,7 @@
 <title>倒挂的蝙蝠</title>
 <style>
 /* 倒挂的蝙蝠: a branch along the top, a few bats hanging from it wrapped in their wings, lit by the
-   moon. Now and then one lets go, flutters about and comes back to hang again. The body is after
+   moonlight. Now and then one lets go, flutters about and comes back to hang again. The body is after
    Vuoto/lit-glyphs/bats; the rendering and styles are the ones the ocean uses. Embedded (?embed=1) the
    page is see-through and the ink colour comes from the host. */
 :root{color-scheme:light dark;--bg:#f8f8f6;--ink:#2a2a2a}
@@ -25,8 +25,8 @@ html.embed .pill,html.embed .cap{display:none}
 </style>
 </head>
 <body>
-<canvas id="cv" aria-label="一根树枝上倒挂着几只裹着翅膀的蝙蝠，月光从左上照下来；不时有一只松手飞走，再飞回来挂上。点一下，附近的会惊飞"></canvas>
-<div class="cap"><h1>倒挂的蝙蝠</h1><p>点一下，附近的会惊飞</p></div>
+<canvas id="cv" aria-label="一根树枝上倒挂着几只裹着翅膀的蝙蝠，月光从左上照下来；不时有一只松手飞走，再飞回来挂上。点一下，离得最近的那只会惊飞"></canvas>
+<div class="cap"><h1>倒挂的蝙蝠</h1><p>点一下，离得最近的那只会惊飞</p></div>
 <button class="pill" id="sw" aria-label="切换字符风格">字符：方块阴影</button>
 <script>
 {
@@ -219,20 +219,24 @@ function batHit(b, x, y) {
 }
 
 /* ======================================================================================
-   What they do. Hanging: breathing, a slow sway, now and then a look round, a blink, one
-   wing stretched out and folded back. Now and then one lets go: it drops, flips, opens its
+   What they do. Hanging: breathing, a slow sway, now and then a look round, a blink.
+   Now and then one lets go: it drops, flips, opens its
    wings and flutters about the banner with quick beats and sudden swerves, as if hawking
    insects; then it comes back under the branch, flips feet-up, grips and folds its wings.
    A tap startles the ones nearby into the air.
    ====================================================================================== */
 let W = 0, H = 0, U = 80;
-let bats = [], stars = [], moon = {x: 0, y: 0, r: 0}, branch = {y0: 0, a: 0, r: 4}, twig = null;
+// The middle of a bat, 0.6 U from the feet along its body, and the feet back from it: turning over
+// happens about the middle, so the body never jumps while it flips.
+const midOf = b => [b.x - Math.sin(b.th) * b.U * 0.6, b.y + Math.cos(b.th) * b.U * 0.6];
+function feetAt(b, cx, cy) { b.x = cx + Math.sin(b.th) * b.U * 0.6; b.y = cy - Math.cos(b.th) * b.U * 0.6; }
+let bats = [], stars = [], branch = {y0: 0, a: 0, r: 4}, twig = null;
 const branchY = x => branch.y0 + branch.a * Math.sin(x / W * 3.6 + 0.5) + (x / W - 0.5) * branch.a * 0.8;
 
 function makeBat(home, size) {
-  return {home, U: size, sc: 1, x: home, y: branchY(home), vx: 0, vy: 0, th: 0, mode: 'hang', modeT: 0,
+  return {home, U: size, x: home, y: branchY(home), vx: 0, vy: 0, th: 0, mode: 'hang', modeT: 0,
     fl: 1, fr: 1, cape: 1, flex: 1, beat: 0, ph: rnd(0, TAU), breath: 0, look: 0, lookTo: 0, nextLook: rnd(1, 5),
-    blinkT: -9, nextBlink: rnd(1, 5), stretch: 0, stretchSide: 1, nextStretch: rnd(4, 14), nextFly: rnd(6, 22),
+    blinkT: -9, nextBlink: rnd(1, 5), nextFly: rnd(8, 40),
     swerve: 0, dir: rnd(0, TAU), flyFor: 0, delay: 0, wl: null, wr: null, phase: rnd(0, TAU)};
 }
 function seed() {
@@ -242,7 +246,6 @@ function seed() {
 }
 
 const FLIP = 0.55;                                    // seconds to turn over, feet-up ↔ head-up
-const AIR = 0.58;                                     // size in the air: farther off
 function takeOff(b, delay = 0) {
   if (b.mode !== 'hang') return;
   b.mode = 'drop'; b.modeT = -delay; b.vx = rnd(-0.3, 0.3) * b.U; b.vy = 0; b.flyFor = rnd(3.5, 8);
@@ -257,31 +260,22 @@ function stepBat(b, dt, T) {
   if (b.mode === 'hang') {
     b.x = b.home; b.y = branchY(b.home);
     b.th = 0.05 * Math.sin(T * 0.7 + b.phase) + 0.03 * Math.sin(T * 1.9 + b.phase * 2);   // a slow sway
-    // now and then one wing stretched out, held, folded back
-    b.nextStretch -= dt;
-    if (b.nextStretch < 0 && !b.stretch) { b.stretch = 1e-3; b.stretchSide = Math.random() < 0.5 ? -1 : 1; b.nextStretch = rnd(8, 20); }
-    if (b.stretch) {
-      b.stretch += dt;
-      const s = b.stretch, open = s < 0.7 ? sstep(0, 0.7, s) : s < 1.9 ? 1 : 1 - sstep(1.9, 2.7, s);
-      const f = 1 - 0.65 * open;
-      if (b.stretchSide < 0) b.fl = f; else b.fr = f;
-      if (s > 2.7) { b.stretch = 0; b.fl = b.fr = 1; }
-    }
-    b.cape = Math.min(b.fl, b.fr); b.flex = 1; b.beat = 0.08 * (b.stretch ? Math.sin(T * 9) * sstep(0.7, 1, b.stretch) * (1 - sstep(1.6, 1.9, b.stretch)) : 0);   // a little shake while stretched
+    b.fl = b.fr = 1; b.cape = 1; b.flex = 1; b.beat = 0;              // wrapped up, wings closed
     b.nextFly -= dt;
-    if (b.nextFly < 0) { b.nextFly = rnd(14, 34); if (bats.filter(o => o.mode !== 'hang').length < Math.max(1, bats.length / 3)) takeOff(b); }
+    if (b.nextFly < 0) { b.nextFly = rnd(20, 50); if (bats.every(o => o.mode === 'hang')) takeOff(b); }   // one out at a time on its own
     return;
   }
   if (b.mode === 'drop') {                            // let go, fall a little, turn over, open the wings
     if (b.modeT < 0) { b.x = b.home; b.y = branchY(b.home); return; }
     const p = clamp(b.modeT / FLIP);
-    b.vy += 9 * b.U * dt * (1 - p); b.vy *= 1 - dt * 2;
-    b.x += b.vx * dt; b.y += b.vy * dt;
-    b.th = Math.PI * sstep(0, 1, p);
-    b.sc = lerp(1, AIR, sstep(0, 1, p));                // off into the night: smaller
+    if (!b.dropping) { b.dropping = true; [b.cx0, b.cy0] = midOf(b); b.side = b.vx < 0 ? -1 : 1; }
+    b.vy += 5 * b.U * dt * (1 - p); b.vy *= 1 - dt * 2;
+    b.cx0 += b.vx * dt; b.cy0 += b.vy * dt;
+    b.th = Math.PI * sstep(0, 1, p) * b.side;                           // turn over towards the way it drifts
+    feetAt(b, b.cx0, b.cy0);
     b.fl = b.fr = 1 - sstep(0.2, 0.9, p); b.cape = b.fl; b.flex = 1;
     b.ph += dt * TAU * 5 * p; b.beat = 0.5 * p * Math.sin(b.ph);
-    if (p >= 1) { b.mode = 'fly'; b.modeT = 0; b.dir = -Math.PI / 2 + rnd(-1, 1); }
+    if (p >= 1) { b.mode = 'fly'; b.modeT = 0; b.dropping = false; b.th = Math.PI; feetAt(b, b.cx0, b.cy0); b.vy *= 0.3; b.dir = -Math.PI / 2 + rnd(-1, 1); }
     return;
   }
   if (b.mode === 'fly' || b.mode === 'return') {
@@ -289,14 +283,19 @@ function stepBat(b, dt, T) {
     b.ph += dt * TAU * 5.2;
     b.beat = 0.55 * Math.sin(b.ph);
     b.fl = b.fr = 0.08 + 0.12 * (0.5 + 0.5 * Math.sin(b.ph + 1.2));   // the wings flex a little through each stroke
-    b.cape = 0; b.flex = 0.92 + 0.08 * Math.cos(b.ph);
+    b.cape = 0; b.flex = 0.6 + 0.08 * Math.cos(b.ph);                 // wrists bent through the stroke: a span near twice its length, not three times
     let ax, ay, speed;
     if (b.mode === 'fly') {
       // hawking: a heading that jumps now and then, kept inside the banner
       b.swerve -= dt;
       if (b.swerve < 0) { b.swerve = rnd(0.25, 0.9); b.dir += rnd(-2.2, 2.2); }
-      const u = b.U * b.sc, m = u * 1.4, top = branch.y0 + u * 1.5, bot = H - u * 0.3;   // head-up, the body is above the feet
+      const u = b.U, m = u * 1.1, top = branch.y0 + u * 1.15, bot = H - u * 0.12;   // head-up, the body is above the feet
       let dx = Math.cos(b.dir), dy = Math.sin(b.dir);
+      for (const o of bats) {                                          // keep clear of the other fliers
+        if (o === b || o.mode === 'hang') continue;
+        const ox = b.x - o.x, oy = b.y - o.y, d = Math.hypot(ox, oy);
+        if (d < u * 2.2 && d > 1e-3) { dx += ox / d * (1 - d / (u * 2.2)) * 3; dy += oy / d * (1 - d / (u * 2.2)) * 1.5; }
+      }
       if (b.x < m) dx += (m - b.x) / m * 2; if (b.x > W - m) dx -= (b.x - (W - m)) / m * 2;
       if (b.y < top) dy += 1.5; if (b.y > bot) dy -= 1.5;
       b.dir = Math.atan2(dy, dx);
@@ -305,25 +304,23 @@ function stepBat(b, dt, T) {
     } else {
       // home: a point just under its place on the branch, then up to grip it
       const tx = b.home, ty = branchY(b.home) + b.U * 1.45, dx = tx - b.x, dy = ty - b.y, d = Math.hypot(dx, dy) || 1;
-      b.sc = lerp(AIR, 1, 1 - sstep(b.U * 0.4, b.U * 3, d));          // nearer the branch, nearer to us: grows back
       speed = b.U * clamp(d / b.U * 1.6, 0.6, 2.2); ax = dx / d * speed; ay = dy / d * speed;
-      if (d < b.U * 0.18) { b.mode = 'land'; b.modeT = 0; b.vx = b.vy = 0; b.sc = 1; }
+      if (d < b.U * 0.18) { b.mode = 'land'; b.modeT = 0; b.vx = b.vy = 0; [b.cx0, b.cy0] = midOf(b); }
     }
     b.vx += (ax - b.vx) * Math.min(1, dt * 4); b.vy += (ay - b.vy) * Math.min(1, dt * 4);
-    b.vy += Math.sin(b.ph) * b.U * b.sc * 0.9 * dt * 4;            // each stroke lifts it a little: a bobbing flight
+    b.vy += Math.sin(b.ph) * b.U * 0.9 * dt * 4;            // each stroke lifts it a little: a bobbing flight
     b.x += b.vx * dt; b.y += b.vy * dt;
-    b.th = Math.PI + clamp(b.vx / (b.U * b.sc * 2.6), -1, 1) * 0.35;   // head up, leaning into the turn
+    b.th = Math.PI + clamp(b.vx / (b.U * 2.6), -1, 1) * 0.35;   // head up, leaning into the turn
     return;
   }
   if (b.mode === 'land') {                            // up to the branch, turn over, grip, fold
-    const p = clamp(b.modeT / FLIP), gy = branchY(b.home);
-    b.x += (b.home - b.x) * Math.min(1, dt * 8);
-    // in the air its feet are at (x, y) and the head above; turning over swings the head down
-    b.y = lerp(gy + b.U * 1.45 * (1 - p), gy, sstep(0, 1, p));
-    b.th = Math.PI * (1 - sstep(0, 1, p));
+    const p = clamp(b.modeT / FLIP), gy = branchY(b.home), e = sstep(0, 1, p);
+    b.th = Math.PI * (1 - e);
+    feetAt(b, lerp(b.cx0, b.home, e), lerp(b.cy0, gy + b.U * 0.6, e));
+    if (p >= 1) { b.x = b.home; b.y = gy; }
     b.ph += dt * TAU * 5 * (1 - p); b.beat = 0.5 * (1 - p) * Math.sin(b.ph);
     b.fl = b.fr = sstep(0.3, 1, p); b.cape = b.fl; b.flex = 1;
-    if (p >= 1) { b.mode = 'hang'; b.modeT = 0; b.fl = b.fr = 1; b.cape = 1; b.beat = 0; b.nextFly = rnd(14, 34); }
+    if (p >= 1) { b.mode = 'hang'; b.modeT = 0; b.fl = b.fr = 1; b.cape = 1; b.beat = 0; b.nextFly = rnd(20, 50); }
   }
 }
 function step(dt, T) {
@@ -331,16 +328,18 @@ function step(dt, T) {
   for (const st of stars) st.tw = 0.6 + 0.4 * Math.sin(T * st.f + st.ph);
 }
 function startle(x, y) {
+  // the one nearest the tap flies off, the others blink
+  let near = null, best = Infinity;
   for (const b of bats) {
-    const d = Math.hypot(b.x - x, b.y + b.U * 0.6 - y);
-    if (d < b.U * 1.3) takeOff(b, rnd(0, 0.25));
-    else b.blinkT = simT;                               // the others only blink
+    const [cx, cy] = midOf(b), d = Math.hypot(cx - x, cy - y);
+    if (b.mode === 'hang' && d < b.U * 1.5 && d < best) { best = d; near = b; }
   }
+  for (const b of bats) if (b === near) takeOff(b, 0.05); else b.blinkT = simT;
 }
 
 /* ======================================================================================
    One height grid per frame: every half cell is evaluated once. GI: 0 sky, 1 branch,
-   2 the moon, 3+ a bat. Light: moonlight from the upper left, a rim of it round the edges.
+   3+ a bat. Light: moonlight from the upper left, a rim of it round the edges.
    ====================================================================================== */
 let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT, GW;
 function alloc(n) {
@@ -348,7 +347,7 @@ function alloc(n) {
   GI = new Uint16Array(n); GT = new Uint8Array(n); GW = new Uint8Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n);
 }
 function toBat(b, X, Y) {
-  const dx = X - b.x, dy = Y - b.y, c = Math.cos(b.th), s = Math.sin(b.th), u = b.U * b.sc;
+  const dx = X - b.x, dy = Y - b.y, c = Math.cos(b.th), s = Math.sin(b.th), u = b.U;
   return [(dx * c + dy * s) / u, (-dx * s + dy * c) / u];
 }
 function buildGrid(h) {
@@ -356,17 +355,7 @@ function buildGrid(h) {
   const n = NX * NY;
   if (!GH || GH.length < n) alloc(n);
   GI.fill(0, 0, n); GT.fill(0, 0, n); GW.fill(0, 0, n);
-  // the moon behind everything, then the branch, then the bats (hanging ones first, fliers in front)
-  if (paperOn) {
-    const I0 = Math.max(0, Math.floor((moon.x - moon.r) / h)), I1 = Math.min(NX - 1, Math.ceil((moon.x + moon.r) / h));
-    const J0 = Math.max(0, Math.floor((moon.y - moon.r) / h)), J1 = Math.min(NY - 1, Math.ceil((moon.y + moon.r) / h));
-    for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
-      const X = I * h + h / 2, Y = J * h + h / 2, md = Math.hypot(X - moon.x, Y - moon.y) / moon.r;
-      if (md >= 1) continue;
-      const o = J * NX + I, mare = Math.sin(X * 0.11) * Math.sin(Y * 0.13) > 0.55 ? 0.1 : 0;
-      GI[o] = 2; GV[o] = (0.36 - 0.6 * mare) * (1 - 0.35 * md * md); GH[o] = moon.r * 0.1 * Math.sqrt(1 - md * md); GD[o] = 0.85;   // a quiet moon, well below the bats
-    }
-  }
+  // the branch, then the bats (hanging ones first, fliers in front)
   for (let I = 0; I < NX; I++) {
     const X = I * h + h / 2, yc = branchY(X);
     const J0 = Math.max(0, Math.floor((yc - branch.r) / h)), J1 = Math.min(NY - 1, Math.ceil((yc + branch.r) / h));
@@ -393,7 +382,7 @@ function buildGrid(h) {
     const b = bats[k];
     b.wl = wingPose(b.fl, b.flex, -b.beat);
     b.wr = wingPose(b.fr, b.flex, -b.beat);
-    const u = b.U * b.sc, R = u * 1.6, c = Math.cos(b.th), s = Math.sin(b.th);
+    const u = b.U, R = u * 1.6, c = Math.cos(b.th), s = Math.sin(b.th);
     const cx = b.x - s * u * 0.6, cy = b.y + c * u * 0.6;             // the middle of the bat, 0.6 U from the feet
     const I0 = Math.max(0, Math.floor((cx - R) / h)), I1 = Math.min(NX - 1, Math.ceil((cx + R) / h));
     const J0 = Math.max(0, Math.floor((cy - R) / h)), J1 = Math.min(NY - 1, Math.ceil((cy + R) / h));
@@ -415,7 +404,7 @@ function buildGrid(h) {
   }
   for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
     const o = J * NX + I, id = GI[o];
-    if (!id || id === 2) continue;
+    if (!id) continue;
     const g = k => GI[k] === id ? GH[k] : GH[o];
     const hl = I > 0 ? g(o - 1) : GH[o], hr = I < NX - 1 ? g(o + 1) : GH[o], hu = J > 0 ? g(o - NX) : GH[o], hd = J < NY - 1 ? g(o + NX) : GH[o];
     const gx = (hr - hl) / (2 * h) * 1.3, gy = (hd - hu) / (2 * h) * 1.3;
@@ -550,9 +539,8 @@ function layout() {
   cell = Math.round(clamp(Math.min(H, W * 0.5) / 36, 4, 6) * STYLES[styleIdx].k);   // finer than the sea: a bat is small
   // the branch near the top; a hanging bat fills most of the height below it
   branch = {y0: Math.max(H * 0.12, 10), a: H * 0.02, r: Math.max(2.5, H * 0.022)};
-  U = Math.min((H - branch.y0) * 0.66, W * 0.3, 230);
+  U = Math.min((H - branch.y0) * 0.5, W * 0.22, 170);   // room under the branch to fly about
   twig = {x1: W * 0.78, y1: branchY(W * 0.78), x2: W * 0.78 + U * 0.55, y2: branchY(W * 0.78) - Math.min(branch.y0 * 0.8, U * 0.25), r: branch.r * 0.6};
-  moon = {x: W * 0.9, y: Math.max(H * 0.36, branch.y0 + U * 0.42), r: clamp(Math.min(H, W) * 0.12, 10, 52)};
   if (!bats.length || !W0) seed();
   else {
     const n = clamp(Math.round(W / (U * 1.7)), 2, 7);
@@ -580,17 +568,16 @@ function render() {
   const sub = [0, 0, 0, 0];
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const x0 = i * s, y0 = j * s;
-    let n = 0, v = 0, gx = 0, gy = 0, dim = 0, thin = 0, moonN = 0;
+    let n = 0, v = 0, gx = 0, gy = 0, dim = 0, thin = 0;
     for (let k = 0; k < 4; k++) {
       const I = 2 * i + (k & 1), J = 2 * j + (k >> 1);
       if (I >= NX || J >= NY) { sub[k] = 0; continue; }
       const o = J * NX + I;
-      if (GI[o]) { n++; v += GV[o]; gx += GX[o] || 0; gy += GY[o] || 0; dim += GD[o]; sub[k] = GV[o]; thin |= GT[o]; if (GI[o] === 2) moonN++; } else sub[k] = 0;
+      if (GI[o]) { n++; v += GV[o]; gx += GX[o] || 0; gy += GY[o] || 0; dim += GD[o]; sub[k] = GV[o]; thin |= GT[o]; } else sub[k] = 0;
     }
     let c, a, level;
     if (n >= 2 || thin) {
       v /= n; gx /= n; gy /= n; dim /= n;
-      if (moonN === n) gx = gy = 0;
       c = {v, gx, gy, ny: -gy / Math.hypot(gx, gy, 1), sub, bg: false, edge: n < 4};
       let t = clamp((v - LO) / (HI - LO));
       if (paperInk) t = 0.12 + 0.88 * (1 - t);                          // dark ink on a light page: shade like graphite
@@ -617,19 +604,24 @@ function render() {
   }
   ctx.globalAlpha = 1;
   if (st.id === 'contour') contours(h);
-  // the eyes: the one colour in the picture, a small deep red, closed for a blink
-  const er = Math.max(0.7, U * 0.013);                               // small and fine
-  ctx.fillStyle = paperInk ? '#9b1c22' : '#c2262d';
-  for (const b of bats) {
-    if (simT - b.blinkT < 0.16) continue;
-    const c = Math.cos(b.th), sn = Math.sin(b.th);
-    ctx.beginPath();
+  // the eyes: the one colour in the picture. Each is one character cell of the body drawn in deep
+  // red, in the same glyph as its neighbours, so it moves with the body cell by cell; shut for a blink.
+  ctx.fillStyle = ctx.strokeStyle = paperInk ? '#8e1d22' : '#b8262c';
+  const id = st.id === 'contour' ? 'block' : st.id, lvTop = st.n - 1;
+  bats.forEach((b, k) => {
+    if (simT - b.blinkT < 0.16) return;
+    const c = Math.cos(b.th), sn = Math.sin(b.th), seen = new Set();
     for (const [ex, ey] of EYES) {
-      const u = b.U * b.sc, x = ex + b.look * 0.05, X = b.x + (x * c - ey * sn) * u, Y = b.y + (x * sn + ey * c) * u, r = er * u / U;
-      ctx.moveTo(X + r, Y); ctx.arc(X, Y, r, 0, TAU);
+      const x = ex + b.look * 0.05, X = b.x + (x * c - ey * sn) * b.U, Y = b.y + (x * sn + ey * c) * b.U;
+      const i = Math.floor(X / s), j = Math.floor(Y / s), key = j * cols + i;
+      if (i < 0 || j < 0 || i >= cols || j >= rows || seen.has(key)) continue;
+      seen.add(key);
+      const I = 2 * i, J = 2 * j, mine = [0, 1, NX, NX + 1].filter(d => I < NX && J < NY && GI[J * NX + I + d] === 3 + k).length;
+      if (mine < 2) continue;                                          // hidden behind a wing or another bat
+      ctx.clearRect(i * s, j * s, s, s);
+      draw(ctx, id, i * s, j * s, s, lvTop, {v: 1, gx: 0, gy: 0, ny: 0, sub: [1, 1, 1, 1], bg: false, edge: false, ci: -1, dim: 1});
     }
-    ctx.fill();
-  }
+  });
 }
 
 // 等高线: lines of equal height over each animal's back, like a relief map, run with marching squares on
@@ -720,7 +712,7 @@ document.addEventListener('visibilitychange', start);
 reduce.addEventListener?.('change', start);
 darkQ.addEventListener?.('change', () => { palette(); render(); });
 
-// For a host page: colours, style, the moon-and-stars switch, and pausing while scrolled out of sight.
+// For a host page: colours, style, the stars switch, and pausing while scrolled out of sight.
 window.asciiBats = {
   styles: STYLES.map(s => s.name),
   setTheme,

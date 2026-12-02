@@ -9,7 +9,7 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.14.1';
+const BUILD = '1.15.0';
 // The ocean and manta styles, in ocean.html's order (index = position).
 const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度'];
 const SCENES = {
@@ -19,9 +19,9 @@ const SCENES = {
   mantas: { file: 'ocean.html', query: '&cast=manta', title: '魔鬼鱼群', key: 'mantaStyle', paper: '海底光斑和海雪',
     styles: OCEAN_STYLES,
     note: '一群魔鬼鱼，近的大而清楚，远的小而淡。拍几下翅膀就滑一段，有时排成一串。点一下水面，附近的会受惊躲开。' },
-  bats: { file: 'bats.html', title: '倒挂的蝙蝠', key: 'batStyle', paper: '月亮和星星',
+  bats: { file: 'bats.html', title: '倒挂的蝙蝠', key: 'batStyle', paper: '星星',
     styles: OCEAN_STYLES,
-    note: '几只蝙蝠倒挂在树枝上，裹着翅膀，偶尔眨眼、转头、伸个懒腰，也会自己飞出去绕一圈再回来。点一下，附近的会惊飞。' },
+    note: '几只蝙蝠倒挂在树枝上，裹着翅膀，轻轻摇晃，偶尔眨眼、转头，也会自己飞出去绕一圈再回来。点一下，离得最近的那只会惊飞。' },
   birds: { file: 'birds.html', title: '字符鸟群', key: 'style', paper: '方格纸和远处的小鸟',
     styles: ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'],
     note: '鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。' },

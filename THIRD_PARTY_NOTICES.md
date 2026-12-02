@@ -73,4 +73,4 @@ SOFTWARE.
 
 ## 倒挂的蝙蝠（`bats.html`）
 
-蝙蝠的身体（翅膀的骨架与翼膜、耳朵、颈毛）取自作者本人的 [Vuoto/lit-glyphs/bats](https://github.com/Bvli1-15/Vuoto/tree/main/lit-glyphs/bats)（MIT），在这里重画成用翅膀裹住身体的倒挂姿势；树枝、月亮、星星、倒挂时的动作（摇晃、呼吸、眨眼、转头、伸翅膀）、翻身起飞、飞行与回巢，是为这个插件新写的。字符风格与配色和字符海洋共用同一套代码。
+蝙蝠的身体（翅膀的骨架与翼膜、耳朵、颈毛）取自作者本人的 [Vuoto/lit-glyphs/bats](https://github.com/Bvli1-15/Vuoto/tree/main/lit-glyphs/bats)（MIT），在这里重画成用翅膀裹住身体的倒挂姿势；树枝、星星、倒挂时的动作（摇晃、呼吸、眨眼、转头）、翻身起飞、飞行与回巢，是为这个插件新写的。字符风格与配色和字符海洋共用同一套代码。
