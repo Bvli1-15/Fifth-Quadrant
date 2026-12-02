@@ -213,7 +213,9 @@ function shark(x, y) {
    tip, so the wing twists rather than moving as one plate. Seen from straight above, a raised wing is
    foreshortened: the part at span s shows at asinh(2as)/2a. Invert that to find which part of the
    wing lies under this point: the span visibly shrinks at the top and bottom of every stroke. */
-const mantaLift = (x, sp) => S.A * Math.sin(S.ph + 2.4 * x - 1.1 * sp);
+// The stroke is lopsided on purpose: mostly up. Raised high, the span pulls in by about a third; at the
+// bottom the wings are nearly flat. One clear squeeze per beat, rather than two small ones.
+const mantaLift = (x, sp) => S.A * (0.55 + Math.sin(S.ph + 2.4 * x - 1.1 * sp));
 function manta(x, y) {
   const ya = Math.abs(y);
   let s = ya;
@@ -253,7 +255,7 @@ function manta(x, y) {
   SPEC = 0.4; SPOW = 30;
   // the full bend sets the outline above; the shading takes about half of it, or a wing turned away
   // from the light goes too dark to read at banner size
-  return tk * 1.7 + 0.5 * lift * s * s + S.roll * y * 0.3;
+  return tk * 1.7 + 0.4 * lift * s * s + S.roll * y * 0.3;
 }
 
 /* ---------- small fish: a slim silver body and a forked tail that wags ---------- */
@@ -447,8 +449,8 @@ function stepBig(e, dt, T) {
     e.glideT -= dt;
     if (e.glideT < 0) { e.gliding = !e.gliding; e.glideT = e.gliding ? rnd(1.2, 3) : rnd(3, 7); }
     if (e.boost > 0.3) e.gliding = false;
-    e.A += ((e.gliding ? 0.06 : 0.62 + 0.1 * e.boost) - e.A) * Math.min(1, dt * 1.6);  // tips rise past 50° in a full stroke
-    e.ph += dt * 1.9 * e.fq * (0.55 + 0.5 * pace) * (e.gliding ? 0.4 : 1);
+    e.A += ((e.gliding ? 0.05 : 0.64 + 0.08 * e.boost) - e.A) * Math.min(1, dt * 1.6);  // at the top the tips stand near 65°
+    e.ph += dt * 2.5 * e.fq * (0.55 + 0.5 * pace) * (e.gliding ? 0.4 : 1);
     e.roll = clamp(-e.turn * 0.45, -0.32, 0.32);
   }
 }
