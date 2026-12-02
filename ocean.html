@@ -308,11 +308,11 @@ function seed() {
   big = []; fishes = []; schools = [];
   const side = () => Math.random() < 0.5 ? 0 : Math.PI;
   if (CAST === 'manta') {
-    // a loose squadron: near ones big and bright, far ones small and faint, mostly heading the same way
-    const n = clamp(Math.round(W / 170), 3, 8), dir = side();
+    // a squadron: near ones big and bright, far ones small and faint, each swimming its own way
+    const n = clamp(Math.round(W / 170), 3, 8);
     for (let k = 0; k < n; k++) {
       const z = rnd(0, 1), e = makeBig('manta', U * 0.42 * (0.5 + 0.55 * z), W * (k + rnd(0.15, 0.85)) / n, H * rnd(0.25, 0.75),
-        (Math.random() < 0.8 ? dir : dir + Math.PI) + rnd(-0.3, 0.3));
+        side() + rnd(-0.35, 0.35));                                          // each its own way
       e.dim = 0.5 + 0.5 * z; e.fq = 1.3 - 0.45 * z;                        // small, far ones beat a little faster
       e.v = e.K.cruise * e.L;
       big.push(e);
@@ -336,7 +336,8 @@ function stepBig(e, dt, T) {
   let vx = Math.cos(wa), vy = Math.sin(wa);
   vx += Math.sign(Math.cos(e.th)) * K.flat;                                // across the banner, more than up and down it
   const cy = (e.y - H / 2) / (H * 0.5);                                     // stay inside the banner's height, softly
-  vy -= cy * 1.2 + Math.sign(cy) * Math.max(0, Math.abs(cy) - 0.35) * 3;
+  const roomy = clamp((H / W - 0.18) * 2.5, 0, 1);                        // 0 on a long thin banner, 1 on a tall one
+  vy -= cy * (1.2 - 0.6 * roomy) + Math.sign(cy) * Math.max(0, Math.abs(cy) - 0.35 - 0.25 * roomy) * 3;
   // swim off a side, then come back; how far out varies every time
   const inside = e.x > 0 && e.x < W;
   if (inside && !e.wasIn) e.out = e.L * rnd(0.55, 1.9);
@@ -349,10 +350,6 @@ function stepBig(e, dt, T) {
   // room between the big animals
   for (const o of big) {
     if (o === e) continue;
-    if (e.kind === 'manta' && o.kind === 'manta') {                        // mantas drift into a loose, shared heading
-      const d = Math.hypot(e.x - o.x, e.y - o.y);
-      if (d < (e.L + o.L) * 2.2) { vx += Math.cos(o.th) * 0.22; vy += Math.sin(o.th) * 0.22; }
-    }
     const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 1, m = (e.L * e.rad + o.L * o.rad) * 0.45;
     if (d < m) { vx += dx / d * (1 - d / m) * 0.9; vy += dy / d * (1 - d / m) * 0.9; }
   }
@@ -412,7 +409,8 @@ function stepBig(e, dt, T) {
   // the banner is short: keep the heading within ±35° of level (a U-turn still swings through)
   let want = Math.atan2(vy, vx);
   const level = Math.cos(want) >= 0 ? 0 : Math.PI;
-  want = level + clamp(adiff(want, level), -0.6, 0.6);
+  const dev = 0.6 + 0.4 * clamp((H / W - 0.18) * 2.5, 0, 1);            // a taller banner leaves room to climb and dive
+  want = level + clamp(adiff(want, level), -dev, dev);
   const rate = clamp(adiff(want, e.th) * 2.2, -1, 1) * K.maxTurn * (1 + 0.8 * e.boost + 0.4 * hunting);
   e.turn += (rate - e.turn) * Math.min(1, dt * 3);
   e.th += e.turn * dt;
@@ -473,12 +471,24 @@ function followTrail(e) {
 function stepFish(dt, T) {
   // schools: a slowly changing heading of their own; off a side and back
   for (const sc of schools) {
-    let n = 0, x = 0, y = 0;
-    for (const f of fishes) if (f.sc === sc) { n++; x += f.x; y += f.y; }
+    let n = 0, x = 0, y = 0, seen = 0;
+    for (const f of fishes) if (f.sc === sc) { n++; x += f.x; y += f.y; if (f.x > 0 && f.x < W && f.y > 0 && f.y < H) seen++; }
     if (!n) continue;
     sc.cx = x / n; sc.cy = y / n;
-    const inside = sc.cx > 0 && sc.cx < W;
+    // in view means any of its fish is in view: a school split in two off both sides has its centre
+    // in the middle, but nothing to see
+    const inside = seen > 0;
     if (inside && !sc.wasIn) sc.out = Lf * rnd(2, 8);
+    sc.away = inside ? 0 : (sc.away || 0) + dt;
+    if (sc.away > (sc.awayMax || (sc.awayMax = rnd(1, 3.5)))) {           // gone a moment: swim in from a random side
+      const left = Math.random() < 0.5, nx = left ? -Lf * 2 : W + Lf * 2, ny = H * rnd(0.3, 0.7);
+      sc.dir = (left ? 0 : Math.PI) + rnd(-0.4, 0.4);
+      for (const f of fishes) if (f.sc === sc) {
+        f.x += nx - sc.cx; f.y += ny - sc.cy;
+        f.vx = Math.cos(sc.dir) * C; f.vy = Math.sin(sc.dir) * C; f.th = sc.dir; f.alarm = 0;
+      }
+      sc.cx = nx; sc.cy = ny; sc.away = 0; sc.awayMax = rnd(1, 3.5); sc.wasIn = false; sc.next = rnd(3, 6);
+    }
     sc.wasIn = inside;
     sc.next -= dt;
     if (sc.next < 0) { sc.next = rnd(2.5, 6); sc.dir += rnd(-0.7, 0.7) + (inside && Math.random() < 0.18 ? Math.PI : 0); }
@@ -506,6 +516,9 @@ function stepFish(dt, T) {
     }
     // the school's own heading, and a little wandering of each fish
     const sc = f.sc;
+    { const dx = sc.cx - f.x, dy = sc.cy - f.y, d = Math.hypot(dx, dy);       // stragglers swim back to their school
+      if (d > VIS) { ax += dx / d * C * 2.5; ay += dy / d * C * 2.5; } }
+    if (f.x < -Lf * 4) ax += C * 5; else if (f.x > W + Lf * 4) ax -= C * 5;   // never wander far out of the banner
     ax += (Math.cos(sc.dir) * C - f.vx) * 0.7; ay += (Math.sin(sc.dir) * C * 0.7 - f.vy) * 0.7;
     f.wa += rnd(-1, 1) * dt * 4;
     ax += Math.cos(f.wa) * C * 0.6; ay += Math.sin(f.wa) * C * 0.6;
@@ -547,8 +560,31 @@ function stepFish(dt, T) {
   }
 }
 
+// Keep the water lived in. An animal that has swum out of view is gone only a moment (a second or
+// three), then comes in again from a random side at a random height. When fewer than enough are in
+// view, the next one comes in at once.
+const inView = e => e.x + e.L * e.rad * 0.5 > 0 && e.x - e.L * e.rad * 0.5 < W;
+function reenter(e) {
+  const left = Math.random() < 0.5, r = e.L * e.rad * 0.95;
+  e.x = left ? -r : W + r; e.y = H * rnd(0.22, 0.78);
+  e.th = (left ? 0 : Math.PI) + rnd(-0.35, 0.35); e.turn = 0; e.v = e.K.cruise * e.L;
+  e.u = 0; e.tap = null; e.hunt = null; e.lead = null; e.spook = null; e.wasIn = false;
+  e.trail.length = 0; e.away = -3; e.awayMax = rnd(0.8, 3);              // -3: a few seconds to swim in before it counts as gone
+}
+function keepCompany(dt) {
+  const want = CAST === 'manta' ? Math.max(2, Math.ceil(big.length * 0.6)) : 2;
+  let seen = big.filter(inView).length;
+  for (const e of big) {
+    if (inView(e)) { e.away = 0; continue; }
+    e.away = (e.away || 0) + dt;
+    if (e.awayMax === undefined) e.awayMax = rnd(0.8, 3);
+    if (e.away > (seen < want ? 0.4 : e.awayMax)) { reenter(e); seen++; }
+  }
+}
+
 function step(dt, T) {
   for (const e of big) stepBig(e, dt, T);
+  keepCompany(dt);
   stepFish(dt, T);
   for (const p of snow) {                                                   // marine snow drifting with a slow current
     p.x += (-3 + Math.sin(T * 0.4 + p.ph) * 2) * p.z * dt; p.y += (1.5 + Math.cos(T * 0.3 + p.ph) * 1.5) * p.z * dt;
