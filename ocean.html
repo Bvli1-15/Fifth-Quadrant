@@ -298,9 +298,9 @@ function fish(x, y) {
    cohesion), pass alarm from fish to fish and break sideways around whatever chases them.
    ====================================================================================== */
 const KIND = {
-  whale: {shape: whale, rad: 0.66, dim: 0.72, cruise: 0.085, maxTurn: 0.38, wander: 0.5, wf: 0.11, flat: 0.55, fear: 0.42, scare: 0.35, uturn: 0.25},
-  manta: {shape: manta, rad: 1.32, dim: 0.86, cruise: 0.56, maxTurn: 0.9, wander: 0.8, wf: 0.17, flat: 0.35, fear: 0.9, scare: 0.5, uturn: 0.4},
-  shark: {shape: shark, rad: 0.62, dim: 1.0, cruise: 0.24, maxTurn: 0.9, wander: 0.7, wf: 0.14, flat: 0.3, fear: 0.6, scare: 1.0, uturn: 0.55},
+  whale: {shape: whale, rmin: 0.9, rad: 0.66, dim: 0.72, cruise: 0.085, maxTurn: 0.38, wander: 0.5, wf: 0.11, flat: 0.55, fear: 0.42, scare: 0.35, uturn: 0.25},
+  manta: {shape: manta, rmin: 1.5, rad: 1.32, dim: 0.86, cruise: 0.56, maxTurn: 0.9, wander: 0.8, wf: 0.17, flat: 0.35, fear: 0.9, scare: 0.5, uturn: 0.4},
+  shark: {shape: shark, rmin: 0.45, rad: 0.62, dim: 1.0, cruise: 0.24, maxTurn: 0.9, wander: 0.7, wf: 0.14, flat: 0.3, fear: 0.6, scare: 1.0, uturn: 0.55},
 };
 let W = 0, H = 0, U = 160, Lf = 20, C = 40;
 let big = [], fishes = [], schools = [], snow = [], ripples = [];
@@ -433,7 +433,11 @@ function stepBig(e, dt, T) {
   const level = Math.cos(want) >= 0 ? 0 : Math.PI;
   const dev = 0.6 + 0.4 * clamp((H / W - 0.18) * 2.5, 0, 1);            // a taller banner leaves room to climb and dive
   want = level + clamp(adiff(want, level), -dev, dev);
-  const rate = clamp(adiff(want, e.th) * 2.2, -1, 1) * K.maxTurn * (1 + 0.8 * e.boost + 0.4 * hunting);
+  // No turning on the spot: the turn can be no tighter than rmin body sizes, so the faster it swims the
+  // sharper it may turn, and a slow U-turn draws a wide arc. (Tighter than its own half-span, a manta
+  // pivoted on one wingtip; tighter than its length, the whale spun like a log.)
+  const cap = Math.max(e.v, K.cruise * e.L * 0.6) / (K.rmin * e.L);
+  const rate = clamp(clamp(adiff(want, e.th) * 2.2, -1, 1) * K.maxTurn * (1 + 0.8 * e.boost + 0.4 * hunting), -cap, cap);
   e.turn += (rate - e.turn) * Math.min(1, dt * 3);
   e.th += e.turn * dt;
   e.boost = Math.max(0, e.boost - dt / (e.kind === 'whale' ? 3.5 : 2.2));
