@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>字符海洋</title>
+<style>
+/* 字符海洋: the lit-glyph sea creatures from Vuoto/lit-glyphs (whale, hammerhead, manta), swimming
+   together with small fish schools. Seen from straight above; sunlight comes through the surface.
+   Embedded (?embed=1) the page is see-through and the ink colour comes from the host. */
+:root{color-scheme:light dark;--bg:#f8f8f6;--ink:#2a2a2a}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0c;--ink:#e8e5de}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;font:14px/1.4 -apple-system,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pill{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));min-height:44px;padding:0 16px;border-radius:22px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--ink);font:inherit;cursor:pointer}
+.pill:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+html.embed,html.embed body{background:transparent;color-scheme:normal}
+html.embed .pill{display:none}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-label="从正上方看的字符海洋：座头鲸、锤头鲨、魔鬼鱼和小鱼群在游。点一下水面，鱼群会散开，鲨鱼会冲过去"></canvas>
+<button class="pill" id="sw" aria-label="切换字符风格">字符：四分块</button>
+<script>
+{
+const STYLES = [
+  {id: 'quad', name: '四分块', k: 1.0, n: 5},
+  {id: 'dots', name: '点数密度', k: 1.1, n: 6},
+  {id: 'dice', name: '骰子', k: 1.45, n: 7},
+  {id: 'bagua', name: '八卦', k: 1.35, n: 4},
+  {id: 'water', name: '水纹', k: 1.25, n: 4},
+  {id: 'arrow', name: '箭头流向', k: 1.35, n: 4},
+  {id: 'hanzi', name: '汉字', k: 1.6, n: 9},
+];
+const HANZI = '丶冫氵汐沙波浪潮濤';
+const CJK = '"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif';
+const BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v => (v + 0.5) / 16);
+const TAU = Math.PI * 2;
+const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const adiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));   // a − b, wrapped to ±π
+
+// Embedded in another page (?embed): no controls, no storage, a see-through background, colours
+// and switches handed in by the host through window.asciiOcean.
+const QS = new URLSearchParams(location.search);
+const EMBED = QS.has('embed');
+if (EMBED) document.documentElement.classList.add('embed');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const darkQ = matchMedia('(prefers-color-scheme: dark)');
+
+let styleIdx = 0, paperOn = true, hostPaused = false, themeOverride = null;
+if (EMBED) {
+  styleIdx = clamp(parseInt(QS.get('style'), 10) || 0, 0, STYLES.length - 1);
+  paperOn = QS.get('paper') !== '0';
+} else try {
+  const v = parseInt(localStorage.getItem('ascii-ocean-style'), 10); if (v >= 0 && v < STYLES.length) styleIdx = v;
+} catch (e) {}
+
+/* sunlight through the surface, from above and a little to the upper left (screen space, y down) */
+const L = (() => { const x = -0.38, y = -0.46, z = 0.8, l = Math.hypot(x, y, z); return {x: x / l, y: y / l, z: z / l}; })();
+const HV = (() => { const x = L.x, y = L.y, z = L.z + 1, l = Math.hypot(x, y, z); return {x: x / l, y: y / l, z: z / l}; })();
+
+/* ======================================================================================
+   The animals. Each shape takes body space (x forward, y across, unit = its length) and
+   returns the height of its back toward us, or −9 outside it; it also sets the surface:
+   ALB (albedo), SPEC and SPOW (highlight). S is the animal being drawn.
+   Shapes from Vuoto/lit-glyphs: whale/, shark/, manta/. The fish is new.
+   ====================================================================================== */
+let S = null, ALB = 0.4, SPEC = 0.2, SPOW = 20, MINW = 0.01;
+function spline(K, x) {
+  let i = 0; while (i < K.length - 2 && x > K[i + 1][0]) i++;
+  const p0 = K[Math.max(0, i - 1)], p1 = K[i], p2 = K[i + 1], p3 = K[Math.min(K.length - 1, i + 2)];
+  const t = clamp((x - p1[0]) / (p2[0] - p1[0])), t2 = t * t, t3 = t2 * t;
+  return 0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+}
+
+/* ---------- humpback whale ---------- */
+const WHALE_K = [[-0.47, 0.016], [-0.42, 0.026], [-0.3, 0.05], [-0.15, 0.09], [0.0, 0.113], [0.12, 0.118], [0.24, 0.105], [0.34, 0.08], [0.43, 0.05], [0.485, 0.024], [0.505, 0.0]];
+const wSway = x => S.bend * Math.pow(clamp((0.1 - x) / 0.6), 2);                                  // the body curves into a turn
+const wBeat = x => S.amp * Math.pow(clamp((0.1 - x) / 0.6), 2) * Math.sin(S.ph + 3.2 * x);       // tail rises and falls
+function whale(x, y) {
+  let z = -9;
+  const yc = y - wSway(x);
+  if (x > -0.475 && x < 0.505) {
+    const w = Math.max(0, spline(WHALE_K, x)), v = yc / Math.max(1e-4, w);
+    if (Math.abs(v) < 1) {
+      z = 0.9 * w * Math.sqrt(1 - v * v) + wBeat(x);
+      ALB = 0.36 + 0.04 * Math.sin(x * 23 + yc * 40) * Math.sin(x * 11 - yc * 17); SPEC = 0.22; SPOW = 22;
+      if (x > -0.26 && x < -0.1) z += 0.012 * Math.pow(Math.sin(Math.PI * (x + 0.26) / 0.16), 1.3) * Math.exp(-((yc / 0.026) ** 2));   // dorsal hump
+      if (x > 0.33 && x < 0.485) {                                                     // loose rows of tubercles on the head
+        for (const r of [0, 0.68]) {
+          const off = r ? 0.5 : 0, dy = Math.abs(v) - r, dx = (((x - 0.33) / 0.042 + off) % 1) - 0.5;
+          const d = (dx * 0.042) ** 2 + (dy * w) ** 2;
+          if (d < 0.00008) { z += 0.007 * (1 - d / 0.00008); ALB = 0.38; }
+        }
+      }
+      const bx = x - 0.28, by = Math.abs(yc) - 0.006 - 0.25 * Math.max(0, -bx);    // blowholes in a shallow V
+      if (bx > -0.016 && bx < 0.004 && Math.abs(by) < Math.max(0.0028, MINW * 0.5)) { ALB = 0.1; SPEC = 0.4; }
+    }
+  }
+  for (const sg of [-1, 1]) {                                                          // long pectoral fins, rowing
+    const rx = 0.19, ry = sg * 0.09 + wSway(0.19), a = sg * (Math.PI / 2 + 0.62 + 0.14 * Math.sin(S.fin));
+    const ca = Math.cos(a), sa = Math.sin(a), dx = x - rx, dy = y - ry;
+    const u = (dx * ca + dy * sa) / 0.34, q = (-dx * sa + dy * ca) / 0.34;
+    if (u <= 0 || u >= 1) continue;
+    const lead = -sg * q;
+    const wf = Math.max(MINW / 0.34, 0.13 * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.15 + 0.08)), 0.7) * (1 - 0.5 * u));
+    const knob = lead > 0 ? 0.012 * Math.max(0, Math.sin(u * 44)) : 0;
+    if (lead > wf * 0.5 + knob || lead < -wf * 0.5) continue;
+    const tilt = Math.tan(0.45 * Math.sin(S.fin + 0.6));
+    const zf = 0.03 - 0.02 * u + tilt * lead * 0.34 + 0.01 * (1 - (2 * lead / wf) ** 2);
+    if (zf > z) { z = zf; ALB = lerp(0.42, 0.8, sstep(0.05, 0.35, u)); SPEC = 0.25; SPOW = 24; }
+  }
+  {                                                                                    // flukes, pitching with the beat
+    const xt = -0.47, slope = (wBeat(xt + 0.01) - wBeat(xt - 0.01)) / 0.02;
+    const p = Math.atan(slope) + 0.35 * (S.amp / 0.04) * 0.4 * Math.cos(S.ph - 1.2);
+    const a = (xt - x) / Math.cos(p), b = yc - wSway(xt) + wSway(x), sb = Math.abs(b), span = 0.17;
+    if (a > -0.005 && a < 0.16 && sb < span) {
+      const ale = 0.012 + 0.05 * Math.pow(sb / span, 1.6);
+      const chord = 0.085 * Math.sqrt(1 - (sb / span) ** 2) + 0.0018 * Math.sin(b * 90) - 0.03 * Math.exp(-((b / 0.014) ** 2));
+      if (a >= ale && a <= ale + Math.max(chord, MINW)) {
+        const zf = wBeat(xt) - a * Math.tan(p) + 0.01;
+        if (zf > z) { z = zf; ALB = 0.3 + 0.18 * sstep(0.012, 0.0, chord - (a - ale)); SPEC = 0.2; SPOW = 18; }
+      }
+    }
+  }
+  return z;
+}
+
+/* ---------- hammerhead ---------- */
+const SHARK_K = [[-0.32, 0.012], [-0.25, 0.02], [-0.15, 0.036], [-0.02, 0.058], [0.1, 0.066], [0.22, 0.058], [0.32, 0.042], [0.38, 0.032], [0.42, 0.02], [0.44, 0.0]];
+const sWave = x => S.amp * (0.2 + 0.8 * Math.pow(clamp((0.42 - x) / 0.97), 2)) * Math.sin(S.ph + 6.2 * x) + S.bend * Math.pow(clamp((0.2 - x) / 0.75), 2);
+function shark(x, y) {
+  let z = -9;
+  const yc = y - sWave(x);
+  const slope = (sWave(x + 0.01) - sWave(x - 0.01)) / 0.02;                         // it rolls a little into each bend
+  if (x > -0.33 && x < 0.44) {
+    const w = Math.max(MINW, spline(SHARK_K, x)), v = yc / w;
+    if (Math.abs(v) < 1) {
+      z = 0.85 * w * Math.sqrt(1 - v * v) + 0.25 * slope * yc;
+      ALB = 0.36 + 0.08 * Math.abs(v) ** 3; SPEC = 0.25; SPOW = 26;                    // countershading
+      if (x > -0.03 && x < 0.13) {                                                     // tall first dorsal fin, edge-on
+        const u = (x + 0.03) / 0.16, hgt = 0.04 * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.25)), 0.8);
+        z += hgt * Math.exp(-((yc / (0.012 + 0.012 * u)) ** 2));
+      }
+      if (x > -0.23 && x < -0.17) z += 0.012 * Math.sin(Math.PI * (x + 0.23) / 0.06) * Math.exp(-((yc / 0.01) ** 2));
+    }
+  }
+  {                                                                                    // the hammer, eyes at the tips
+    const sy = Math.abs(yc);
+    if (sy < 0.135) {
+      const q = sy / 0.135;
+      const front = 0.465 - 0.022 * q * q - 0.003 * Math.abs(Math.sin(sy * 70)) - 0.006 * Math.exp(-((yc / 0.012) ** 2));
+      const chord = Math.max(MINW * 1.2, 0.042 + 0.045 * Math.exp(-((sy / 0.04) ** 2)));
+      const tipR = q > 0.93 ? Math.sqrt(Math.max(0, 1 - ((q - 0.93) / 0.07) ** 2)) : 1;
+      const back = front - chord * tipR;
+      if (x <= front && x >= back + (1 - tipR) * chord * 0.5) {
+        const t = (x - back) / Math.max(1e-4, front - back);
+        const zh = 0.022 * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)) * (0.6 + 0.4 * (1 - q)) + 0.006 + 0.25 * slope * yc;
+        if (zh > z) { z = zh; ALB = 0.38; SPEC = 0.25; SPOW = 26; }
+        if (Math.hypot(sy - 0.126, x - (front - chord * 0.45)) < Math.max(0.0085, MINW * 0.7)) { z += 0.004; ALB = 0.06; SPEC = 0.7; SPOW = 40; }
+      }
+    }
+  }
+  for (const sg of [-1, 1]) {                                                          // falcate pectorals, small pelvics
+    for (const [rx, rw, len, ang, wid] of [[0.2, 0.05, 0.155, 1.0, 0.05], [-0.12, 0.026, 0.05, 1.05, 0.024]]) {
+      const ry = sg * rw + sWave(rx), a = sg * (Math.PI / 2 + ang);
+      const ca = Math.cos(a), sa = Math.sin(a), dx = x - rx, dy = y - ry;
+      const u = (dx * ca + dy * sa) / len, q = (-dx * sa + dy * ca) / len;
+      if (u <= 0 || u >= 1) continue;
+      const lead = -sg * q;
+      const wf = Math.max(MINW / len, wid / len * 2 * Math.pow(Math.sin(Math.PI * Math.min(1, u * 0.9 + 0.12)), 0.8) * (1 - 0.7 * u));
+      const curve = 0.12 * u * u;
+      if (lead > wf * 0.5 - curve || lead < -wf * 0.5 - curve) continue;
+      const tilt = Math.tan(0.25 * Math.sin(S.ph + 1));
+      const zf = 0.018 - 0.01 * u + tilt * lead * len + 0.25 * slope * (y - sWave(x));
+      if (zf > z) { z = zf; ALB = 0.36 + 0.04 * u; SPEC = 0.22; SPOW = 22; }
+    }
+  }
+  if (x <= -0.3 && x > -0.56) {                                                        // tail: tall upper lobe, short lower lobe
+    const u = (-0.3 - x) / 0.26, hw = Math.max(MINW * (1 - 0.5 * u), 0.012 + 0.008 * Math.sin(Math.PI * Math.min(1, u * 1.6)) - 0.011 * u);
+    if (Math.abs(yc) < hw) {
+      const zt = 0.03 * (1 - 0.5 * u) * Math.sqrt(1 - (yc / hw) ** 2) + 0.25 * slope * yc;
+      if (zt > z) { z = zt; ALB = 0.34; SPEC = 0.22; SPOW = 22; }
+    }
+    const lu = (-0.33 - x) / 0.1, ly = yc - 0.012 - 0.03 * lu;
+    if (lu > 0 && lu < 1 && Math.abs(ly) < Math.max(MINW * 0.8, 0.012 * (1 - lu) + 0.002)) {
+      const zl = 0.012 * (1 - lu) + 0.25 * slope * yc;
+      if (zl > z) { z = zl; ALB = 0.32; SPEC = 0.2; SPOW = 20; }
+    }
+  }
+  return z;
+}
+
+/* ---------- manta: unit = half the wingspan; the flap runs from front to back ---------- */
+function manta(x, y) {
+  const s = Math.abs(y);
+  let tk = -1;
+  if (s <= 1) {
+    const q = Math.max(0, s - 0.12) / 0.88, u0 = clamp((s - 0.1) / 0.9);
+    const xl = 0.31 - 0.4 * Math.max(0, s - 0.12) - 0.15 * q ** 5;                     // straight leading edge, swept tips
+    const xt = -0.36 + 0.17 * u0 + 0.16 * Math.pow(Math.sin(Math.PI * u0), 0.8) - 0.05 * Math.exp(-(((s - 0.07) / 0.04) ** 2));
+    if (x <= xl && x >= xt) {
+      const t = (x - xt) / (xl - xt);
+      const f = Math.sqrt(1 - t) * t / 0.385;
+      const amp = 0.05 * Math.pow(1 - s, 0.8) + 0.12 * Math.exp(-((s / 0.17) ** 2));
+      tk = f * amp + 0.003;
+      ALB = 0.5;
+      const u = (s - 0.13) / 0.3;                                                       // pale shoulder patches
+      if (u > -0.1 && u < 1.1) {
+        const p = sstep(-0.1, 0.12, u) * (1 - sstep(0.85, 1.1, u)) * sstep(0.0, 0.05, (0.2 - 0.1 * u) - x) * sstep(0.0, 0.05, x - (0.0 + 0.12 * u));
+        ALB = 0.5 + 0.36 * p;
+      }
+      if (s < 0.11) ALB *= 0.55 + 0.45 * sstep(0.015, 0.05, xl - x);                    // dark mouth rim
+    }
+  }
+  for (const sg of [1, -1]) {                                                          // cephalic fins
+    const fx = x - 0.36, fy = y - sg * (0.115 - 0.12 * Math.max(0, fx));
+    const dx = fx / 0.085, dy = fy / Math.max(0.024, MINW);
+    const d = dx * dx + dy * dy;
+    if (d < 1) { tk = Math.max(tk, 0.026 * Math.sqrt(1 - d) + 0.008); ALB = 0.42; }
+  }
+  if (x < -0.34 && x > -0.98) {                                                        // whip tail
+    const u = (-0.34 - x) / 0.64, w = Math.max(MINW, 0.016 * (1 - 0.75 * u));
+    if (s < w) { tk = Math.max(tk, 0.02 * (1 - 0.6 * u) * Math.sqrt(1 - (s / w) ** 2)); ALB = 0.45; }
+  }
+  if (tk < 0) return -9;
+  SPEC = 0.4; SPOW = 30;
+  return tk * 1.7 + S.A * s * s * Math.sin(S.ph + 2.4 * x) + S.roll * y * 0.3;
+}
+
+/* ---------- small fish: a slim silver body and a forked tail that wags ---------- */
+function fish(x, y) {
+  const back = clamp(0.45 - x, 0, 1);
+  const yc = y - S.amp * Math.sin(S.ph + 7 * x) * back * back - S.bend * back * back;
+  let z = -9;
+  if (x > -0.3 && x < 0.5) {
+    const u = (x + 0.3) / 0.8;
+    const w = Math.max(MINW, 0.16 * Math.pow(Math.sin(Math.PI * Math.min(1, u * 0.85 + 0.15)), 0.75));
+    const v = yc / w;
+    if (Math.abs(v) < 1) {
+      z = 0.8 * w * Math.sqrt(1 - v * v);
+      ALB = 0.42 + 0.14 * v * v + S.flash; SPEC = 0.5; SPOW = 30;                       // a hard turn flashes the flank
+    }
+  }
+  if (x <= -0.24 && x > -0.52) {
+    const u = (-0.24 - x) / 0.28, half = Math.max(MINW, 0.04 + 0.14 * u);
+    const notch = u > 0.6 ? (u - 0.6) * 0.3 : -1;
+    if (Math.abs(yc) < half && Math.abs(yc) > notch) {
+      const zt = 0.025 * (1 - u) + 0.01;
+      if (zt > z) { z = zt; ALB = 0.38; SPEC = 0.3; SPOW = 20; }
+    }
+  }
+  return z;
+}
+
+/* ======================================================================================
+   Motion. The big animals steer: they wander, keep inside the banner's height, swim off
+   one side and come back, sometimes turn round in view, and keep out of each other's way.
+   The shark gets hungry and goes after a school; the fish school (separation, alignment,
+   cohesion), pass alarm from fish to fish and break sideways around whatever chases them.
+   ====================================================================================== */
+const KIND = {
+  whale: {shape: whale, rad: 0.66, dim: 0.72, cruise: 0.085, maxTurn: 0.38, wander: 0.5, wf: 0.11, flat: 0.55, fear: 0.42, scare: 0.35, uturn: 0.25},
+  manta: {shape: manta, rad: 1.0, dim: 0.86, cruise: 0.56, maxTurn: 0.9, wander: 0.8, wf: 0.17, flat: 0.35, fear: 0.9, scare: 0.5, uturn: 0.4},
+  shark: {shape: shark, rad: 0.6, dim: 1.0, cruise: 0.24, maxTurn: 1.5, wander: 0.9, wf: 0.21, flat: 0.3, fear: 0.6, scare: 1.0, uturn: 0.55},
+};
+let W = 0, H = 0, U = 160, Lf = 20, C = 40;
+let big = [], fishes = [], schools = [], snow = [], ripples = [];
+const ptr = {x: 0, y: 0, active: false};
+
+function makeBig(kind, size, x, y, th) {
+  const K = KIND[kind];
+  return {kind, K, shape: K.shape, rad: K.rad, dim: K.dim, L: size, x, y, th, v: K.cruise * size, turn: 0, sy: 1,
+    ph: rnd(0, TAU), amp: 0.04, fin: rnd(0, TAU), bend: 0, A: 0.15, roll: 0, flash: 0,
+    boost: 0, p1: rnd(0, TAU), p2: rnd(0, TAU), out: size * rnd(0.6, 1.4), wasIn: true,
+    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0};
+}
+function makeSchool(x, y, n, dir) {
+  const sc = {dir, out: Lf * rnd(2, 6), wasIn: true, next: rnd(3, 7), cx: x, cy: y, size: rnd(0.85, 1.12)};
+  schools.push(sc);
+  for (let k = 0; k < n; k++) {
+    fishes.push({sc, x: x + rnd(-1, 1) * Lf * 1.6, y: y + rnd(-1, 1) * Lf * 0.9, vx: Math.cos(dir) * C, vy: Math.sin(dir) * C,
+      th: dir, turn: 0, ph: rnd(0, TAU), amp: 0.08, bend: 0, flash: 0, alarm: 0, wa: rnd(0, TAU),
+      L: Lf * sc.size * rnd(0.88, 1.1), dim: rnd(0.75, 1), shape: fish, rad: 0.56, sy: 1});
+  }
+}
+function seed() {
+  big = []; fishes = []; schools = [];
+  const side = () => Math.random() < 0.5 ? 0 : Math.PI;
+  const slots = [0.18, 0.5, 0.82].sort(() => Math.random() - 0.5);
+  big.push(makeBig('whale', U * 1.6, W * slots[0], H * rnd(0.42, 0.58), side() + rnd(-0.2, 0.2)));
+  big.push(makeBig('manta', U * 0.42, W * slots[1], H * rnd(0.35, 0.65), side() + rnd(-0.3, 0.3)));
+  big.push(makeBig('shark', U * 1.25, W * slots[2], H * rnd(0.35, 0.65), side() + rnd(-0.3, 0.3)));
+  const ns = clamp(Math.round(W * H / 50000), W > 300 ? 2 : 1, 7);
+  for (let k = 0; k < ns; k++) makeSchool(W * (k + rnd(0.2, 0.8)) / ns, H * rnd(0.25, 0.75), Math.round(rnd(6, 11)), side() + rnd(-0.4, 0.4));
+}
+
+function stepBig(e, dt, T) {
+  const K = e.K;
+  // wander: the wanted heading drifts either side of the current one
+  const n = Math.sin(T * K.wf + e.p1) * 0.7 + Math.sin(T * K.wf * 2.3 + e.p2) * 0.3;
+  const wa = e.th + n * K.wander;
+  let vx = Math.cos(wa), vy = Math.sin(wa);
+  vx += Math.sign(Math.cos(e.th)) * K.flat;                                // across the banner, more than up and down it
+  const cy = (e.y - H / 2) / (H * 0.5);                                     // stay inside the banner's height, softly
+  vy -= cy * 1.2 + Math.sign(cy) * Math.max(0, Math.abs(cy) - 0.35) * 3;
+  // swim off a side, then come back; how far out varies every time
+  const inside = e.x > 0 && e.x < W;
+  if (inside && !e.wasIn) e.out = e.L * rnd(0.55, 1.9);
+  e.wasIn = inside;
+  if (e.x < -e.out) vx += 2.6; else if (e.x > W + e.out) vx -= 2.6;
+  // now and then it simply turns round in view
+  e.nextU -= dt;
+  if (e.nextU < 0) { e.nextU = rnd(7, 18); if (inside && Math.random() < K.uturn) { e.u = rnd(2, 3.5); e.uDir = -Math.sign(Math.cos(e.th)); } }
+  if (e.u > 0) { e.u -= dt; vx += e.uDir * 1.6; }
+  // room between the big animals
+  for (const o of big) {
+    if (o === e) continue;
+    const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 1, m = (e.L * e.rad + o.L * o.rad) * 0.45;
+    if (d < m) { vx += dx / d * (1 - d / m) * 0.9; vy += dy / d * (1 - d / m) * 0.9; }
+  }
+  // the shark hunts: hunger builds; it picks the nearest school in view and goes for it
+  let hunting = 0;
+  if (e.kind === 'shark') {
+    e.hunger += dt / 14;
+    if (!e.hunt && e.hunger > 1) {
+      let best = null, bd = Infinity;
+      for (const sc of schools) { if (sc.cx < 0 || sc.cx > W) continue; const d = Math.hypot(sc.cx - e.x, sc.cy - e.y); if (d < bd) { bd = d; best = sc; } }
+      if (best) { e.hunt = best; e.huntT = rnd(4, 7); }
+    }
+    if (e.hunt) {
+      e.huntT -= dt;
+      const dx = e.hunt.cx - e.x, dy = e.hunt.cy - e.y, d = Math.hypot(dx, dy) || 1;
+      vx += dx / d * 2.2; vy += dy / d * 2.2; hunting = 1;
+      if (e.huntT < 0 || d < e.L * 0.2) { e.hunt = null; e.hunger = rnd(-0.4, 0.2); }
+    }
+  }
+  // a tap: the shark darts at it
+  if (e.tap) {
+    e.tapT -= dt;
+    const dx = e.tap.x - e.x, dy = e.tap.y - e.y, d = Math.hypot(dx, dy) || 1;
+    vx += dx / d * 3.2; vy += dy / d * 3.2;
+    if (e.tapT < 0 || d < e.L * 0.15) e.tap = null;
+  }
+  // the banner is short: keep the heading within ±35° of level (a U-turn still swings through)
+  let want = Math.atan2(vy, vx);
+  const level = Math.cos(want) >= 0 ? 0 : Math.PI;
+  want = level + clamp(adiff(want, level), -0.6, 0.6);
+  const rate = clamp(adiff(want, e.th) * 2.2, -1, 1) * K.maxTurn * (1 + 0.8 * e.boost + 0.4 * hunting);
+  e.turn += (rate - e.turn) * Math.min(1, dt * 3);
+  e.th += e.turn * dt;
+  e.boost = Math.max(0, e.boost - dt / (e.kind === 'whale' ? 3.5 : 2.2));
+  const vt = K.cruise * e.L * (1 + 1.6 * e.boost + 0.7 * hunting);
+  e.v += (vt - e.v) * Math.min(1, dt * 1.5);
+  e.x += Math.cos(e.th) * e.v * dt; e.y += Math.sin(e.th) * e.v * dt;
+  const pace = e.v / (K.cruise * e.L);
+  if (e.kind === 'shark') {
+    e.ph += dt * TAU * 0.75 * (0.6 + 0.55 * pace);
+    e.amp = 0.032 + 0.03 * Math.min(1, e.boost + 0.5 * hunting);
+    e.bend = clamp(-e.turn * 0.06, -0.1, 0.1);
+  } else if (e.kind === 'whale') {
+    e.ph += dt * TAU * 0.22 * (0.5 + 0.6 * pace);
+    e.amp = 0.04 + 0.03 * e.boost;
+    e.fin += dt * (0.7 + 0.6 * e.boost);
+    e.bend = clamp(-e.turn * 0.12, -0.05, 0.05);
+  } else {
+    e.ph += dt * 1.7 * (0.55 + 0.5 * pace);
+    e.A = 0.15 + 0.05 * e.boost;
+    e.roll = clamp(-e.turn * 0.45, -0.32, 0.32);
+    e.sy = 1 / Math.sqrt(1 + (1.6 * e.A * Math.sin(e.ph)) ** 2);           // the wings rise, so from above the span shrinks
+  }
+}
+
+function stepFish(dt, T) {
+  // schools: a slowly changing heading of their own; off a side and back
+  for (const sc of schools) {
+    let n = 0, x = 0, y = 0;
+    for (const f of fishes) if (f.sc === sc) { n++; x += f.x; y += f.y; }
+    if (!n) continue;
+    sc.cx = x / n; sc.cy = y / n;
+    const inside = sc.cx > 0 && sc.cx < W;
+    if (inside && !sc.wasIn) sc.out = Lf * rnd(2, 8);
+    sc.wasIn = inside;
+    sc.next -= dt;
+    if (sc.next < 0) { sc.next = rnd(2.5, 6); sc.dir += rnd(-0.7, 0.7) + (inside && Math.random() < 0.18 ? Math.PI : 0); }
+    if (sc.cx < -sc.out && Math.cos(sc.dir) < 0.3) sc.dir = rnd(-0.4, 0.4);
+    if (sc.cx > W + sc.out && Math.cos(sc.dir) > -0.3) sc.dir = Math.PI + rnd(-0.4, 0.4);
+    if (sc.cy < H * 0.28 && Math.sin(sc.dir) < 0) sc.dir = -sc.dir;
+    if (sc.cy > H * 0.72 && Math.sin(sc.dir) > 0) sc.dir = -sc.dir;
+  }
+  const SEP = Lf * 1.05, VIS = Lf * 5, VIS2 = VIS * VIS;
+  for (const f of fishes) {
+    let ax = 0, ay = 0, sx = 0, sy = 0, cx = 0, cy = 0, avx = 0, avy = 0, n = 0, alarmN = 0;
+    for (const o of fishes) {
+      if (o === f) continue;
+      const dx = o.x - f.x, dy = o.y - f.y, d2 = dx * dx + dy * dy;
+      if (d2 > VIS2) continue;
+      const d = Math.sqrt(d2) || 1e-3;
+      const sep = SEP * (1 + 1.2 * f.alarm);
+      if (d < sep) { const k = (1 - d / sep) / d; sx -= dx * k; sy -= dy * k * 1.4; }
+      if (o.sc === f.sc) { n++; cx += dx; cy += dy; avx += o.vx; avy += o.vy; if (o.alarm > alarmN) alarmN = o.alarm; }
+    }
+    ax += sx * C * 9; ay += sy * C * 9;
+    if (n) {
+      ax += (avx / n - f.vx) * 1.6 + cx / n * 0.9 * (1 - 0.7 * f.alarm);
+      ay += (avy / n - f.vy) * 1.6 + cy / n * 0.9 * (1 - 0.7 * f.alarm);
+    }
+    // the school's own heading, and a little wandering of each fish
+    const sc = f.sc;
+    ax += (Math.cos(sc.dir) * C - f.vx) * 0.7; ay += (Math.sin(sc.dir) * C * 0.7 - f.vy) * 0.7;
+    f.wa += rnd(-1, 1) * dt * 4;
+    ax += Math.cos(f.wa) * C * 0.6; ay += Math.sin(f.wa) * C * 0.6;
+    if (f.y < H * 0.1) ay += (H * 0.1 - f.y) * 6; else if (f.y > H * 0.9) ay -= (f.y - H * 0.9) * 6;
+    // flee: the nearest point along the front half of each big animal; break sideways round its path
+    let fear = 0;
+    for (const e of big) {
+      const c = Math.cos(e.th), s = Math.sin(e.th);
+      const along = clamp((f.x - e.x) * c + (f.y - e.y) * s, -0.15 * e.L, 0.45 * e.L);
+      const px = e.x + c * along, py = e.y + s * along;
+      const dx = f.x - px, dy = f.y - py, d = Math.hypot(dx, dy) || 1e-3;
+      const R = e.K.fear * e.L * (e.hunt ? 1.3 : 1) + Lf * 2;
+      if (d > R) continue;
+      const w = (1 - d / R) ** 2;
+      const side = c * (f.y - e.y) - s * (f.x - e.x) >= 0 ? 1 : -1;
+      ax += (dx / d * 0.7 - s * side * 0.9) * C * 30 * w * e.K.scare;
+      ay += (dy / d * 0.7 + c * side * 0.9) * C * 30 * w * e.K.scare;
+      fear = Math.max(fear, Math.sqrt(w) * e.K.scare);
+    }
+    if (ptr.active) {
+      const dx = f.x - ptr.x, dy = f.y - ptr.y, d = Math.hypot(dx, dy) || 1e-3, R = Lf * 3.5;
+      if (d < R) { const w = (1 - d / R) ** 2; ax += dx / d * C * 22 * w; ay += dy / d * C * 22 * w; fear = Math.max(fear, Math.sqrt(w) * 0.8); }
+    }
+    const calm = f.alarm * Math.exp(-dt * 0.8), heard = alarmN * 0.86;       // alarm spreads through the school
+    f.alarm = Math.max(calm, fear, heard > calm ? calm + (heard - calm) * Math.min(1, dt * 8) : 0);
+    f.vx += ax * dt; f.vy += ay * dt;
+    const sp = Math.hypot(f.vx, f.vy) || 1e-3, hi = C * (1.3 + 2.6 * f.alarm), lo = C * 0.55;
+    const k = sp > hi ? hi / sp : sp < lo ? lo / sp : 1;
+    f.vx *= k; f.vy *= k;
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    const th = Math.atan2(f.vy, f.vx), w = adiff(th, f.th) / Math.max(dt, 1e-3);
+    f.turn += (w - f.turn) * Math.min(1, dt * 6);
+    f.th = th;
+    const pace = Math.hypot(f.vx, f.vy) / C;
+    f.ph += dt * (7 + 6 * pace);
+    f.amp = 0.06 + 0.05 * Math.min(1, f.alarm + Math.abs(f.turn) * 0.1);
+    f.bend = clamp(-f.turn * 0.04, -0.16, 0.16);
+    f.flash = Math.min(0.35, Math.abs(f.turn) * 0.06);
+  }
+}
+
+function step(dt, T) {
+  for (const e of big) stepBig(e, dt, T);
+  stepFish(dt, T);
+  for (const p of snow) {                                                   // marine snow drifting with a slow current
+    p.x += (-3 + Math.sin(T * 0.4 + p.ph) * 2) * p.z * dt; p.y += (1.5 + Math.cos(T * 0.3 + p.ph) * 1.5) * p.z * dt;
+    if (p.x < -5) p.x = W + 5; if (p.x > W + 5) p.x = -5; if (p.y < -5) p.y = H + 5; if (p.y > H + 5) p.y = -5;
+  }
+  ripples = ripples.filter(r => T - r.t < 1.6);
+}
+
+function splash(x, y, T) {
+  ripples.push({x, y, t: T});
+  const R = Math.max(H * 1.3, Lf * 8);
+  for (const f of fishes) {
+    const dx = f.x - x, dy = f.y - y, d = Math.hypot(dx, dy) || 1e-3;
+    if (d > R) continue;
+    const k = (1 - d / R) * C * 5;
+    f.vx += dx / d * k; f.vy += dy / d * k; f.alarm = 1;
+  }
+  let near = null, nd = Infinity;
+  for (const e of big) { const d = Math.hypot(e.x - x, e.y - y); if (e.kind === 'shark' && d < nd) { nd = d; near = e; } }
+  if (near) { near.tap = {x, y}; near.tapT = 1.8; near.boost = 1; near.hunt = null; }
+  for (const e of big) if (e.kind !== 'shark') e.boost = Math.max(e.boost, 0.7);
+}
+
+/* ======================================================================================
+   Light and glyphs: every half cell gets a height from whichever animal is on top; the
+   normal comes from neighbouring heights of the same animal; brightness picks the glyph.
+   ====================================================================================== */
+let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY;
+function alloc(n) {
+  GH = new Float32Array(n); GA = new Float32Array(n); GS = new Float32Array(n); GP = new Float32Array(n);
+  GI = new Uint16Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n);
+}
+function caustic(X, Y, T) {
+  const a = Math.sin(X * 0.035 + T * 0.8 + Math.sin(Y * 0.027 + T * 0.45) * 2.2);
+  const b = Math.sin(Y * 0.04 - T * 0.6 + Math.sin(X * 0.022 - T * 0.3) * 2.2);
+  return Math.pow(Math.max(0, 1 - Math.abs(a + b) * 0.8), 3);
+}
+function buildGrid(h, T, ents) {
+  NX = Math.ceil(W / h) + 1; NY = Math.ceil(H / h) + 1;
+  const n = NX * NY;
+  if (!GH || GH.length < n) alloc(n);
+  GI.fill(0, 0, n);
+  ents.forEach((e, idx) => {
+    S = e; MINW = 0.55 * h / e.L;
+    const Lw = e.L, c = Math.cos(e.th), s = Math.sin(e.th), R = Lw * e.rad, ky = 1 / (Lw * e.sy);
+    const I0 = Math.max(0, Math.floor((e.x - R) / h)), I1 = Math.min(NX - 1, Math.ceil((e.x + R) / h));
+    const J0 = Math.max(0, Math.floor((e.y - R) / h)), J1 = Math.min(NY - 1, Math.ceil((e.y + R) / h));
+    for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
+      const dx = I * h + h / 2 - e.x, dy = J * h + h / 2 - e.y;
+      const z = e.shape((dx * c + dy * s) / Lw, (-dx * s + dy * c) * ky);
+      if (z < -5) continue;
+      const o = J * NX + I;
+      GH[o] = z * Lw; GA[o] = ALB; GS[o] = SPEC; GP[o] = SPOW; GI[o] = idx + 1; GD[o] = e.dim;
+    }
+  });
+  for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
+    const o = J * NX + I, id = GI[o];
+    if (!id) continue;
+    const g = k => GI[k] === id ? GH[k] : GH[o];                       // one-sided at the silhouette
+    const hl = I > 0 ? g(o - 1) : GH[o], hr = I < NX - 1 ? g(o + 1) : GH[o], hu = J > 0 ? g(o - NX) : GH[o], hd = J < NY - 1 ? g(o + NX) : GH[o];
+    const gx = (hr - hl) / (2 * h) * 1.3, gy = (hd - hu) / (2 * h) * 1.3;
+    let nx = -gx, ny = -gy, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    const diff = Math.max(0, (nx * L.x + ny * L.y + nz * L.z + 0.2) / 1.2);
+    const sp = Math.pow(Math.max(0, nx * HV.x + ny * HV.y + nz * HV.z), GP[o]) * GS[o];
+    const ca = caustic(I * h, J * h, T);
+    GV[o] = GA[o] * (0.18 + 0.8 * diff * (0.75 + 0.6 * ca)) + sp + 0.12 * (1 - nz) ** 2;
+    GX[o] = gx; GY[o] = gy;
+  }
+}
+
+const DOTS = [[], [[.5, .5]], [[.5, .28], [.5, .72]], [[.5, .27], [.27, .73], [.73, .73]],
+  [[.3, .3], [.7, .3], [.3, .7], [.7, .7]], [[.27, .27], [.73, .27], [.5, .5], [.27, .73], [.73, .73]]];
+const PIPS = [[], [[.5, .5]], [[.3, .3], [.7, .7]], [[.3, .3], [.5, .5], [.7, .7]],
+  [[.3, .3], [.7, .3], [.3, .7], [.7, .7]], [[.3, .3], [.7, .3], [.5, .5], [.3, .7], [.7, .7]],
+  [[.3, .28], [.7, .28], [.3, .5], [.7, .5], [.3, .72], [.7, .72]]];
+function dots(ctx, x, y, s, list, r) {
+  ctx.beginPath();
+  for (const [u, v] of list) { ctx.moveTo(x + u * s + r, y + v * s); ctx.arc(x + u * s, y + v * s, r, 0, TAU); }
+  ctx.fill();
+}
+function draw(ctx, id, x, y, s, level, c) {
+  if (id === 'quad') {
+    const h = s / 2, rank = [0, 3, 1, 2].sort((a, b) => c.sub[b] - c.sub[a]);
+    for (let k = 0; k < level; k++) { const q = rank[k]; ctx.fillRect(x + (q & 1) * h, y + (q >> 1) * h, h, h); }
+  } else if (id === 'dots') {
+    dots(ctx, x, y, s, DOTS[level], Math.max(0.9, s * 0.12));
+  } else if (id === 'dice') {
+    if (!level) return;
+    if (!c.bg) { ctx.save(); ctx.globalAlpha = 0.35; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x + 1.2, y + 1.2, s - 2.4, s - 2.4, s * 0.18) : ctx.rect(x + 1.2, y + 1.2, s - 2.4, s - 2.4); ctx.stroke(); ctx.restore(); }
+    dots(ctx, x, y, s, PIPS[level], Math.max(0.7, s * 0.075));
+  } else if (id === 'bagua') {
+    const th = Math.max(1, s * 0.12), x1 = x + s * 0.12, x2 = x + s * 0.88, g1 = x + s * 0.42, g2 = x + s * 0.58;
+    if (c.bg) { ctx.fillRect(x1, y + s * 0.5 - th / 2, g1 - x1, th); ctx.fillRect(g2, y + s * 0.5 - th / 2, x2 - g2, th); return; }
+    const order = c.ny < -0.08 ? [0, 1, 2] : c.ny > 0.08 ? [2, 1, 0] : [1, 0, 2];
+    const solid = [false, false, false];
+    for (let k = 0; k < level; k++) solid[order[k]] = true;
+    for (let k = 0; k < 3; k++) {
+      const yy = y + s * (0.24 + k * 0.26) - th / 2;
+      if (solid[k]) ctx.fillRect(x1, yy, x2 - x1, th);
+      else { ctx.fillRect(x1, yy, g1 - x1, th); ctx.fillRect(g2, yy, x2 - g2, th); }
+    }
+  } else if (id === 'water') {
+    if (!level || c.bg) { dots(ctx, x, y, s, DOTS[1], Math.max(0.7, s * 0.08)); return; }
+    const g = Math.hypot(c.gx, c.gy), a = g > 0.02 ? Math.atan2(c.gy, c.gx) + Math.PI / 2 : 0;
+    ctx.save(); ctx.translate(x + s / 2, y + s / 2); ctx.rotate(a);
+    ctx.lineWidth = Math.max(0.8, s * 0.09); ctx.lineCap = 'round'; ctx.beginPath();
+    for (let k = 0; k < level; k++) {
+      const oy = (k - (level - 1) / 2) * s * 0.24;
+      for (let q = 0; q <= 8; q++) { const u = -0.42 + q * 0.105, px = u * s, py = oy + Math.sin(u * 7.5) * s * 0.1; q ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+    }
+    ctx.stroke(); ctx.restore();
+  } else if (id === 'arrow') {
+    const g = Math.hypot(c.gx, c.gy);
+    if (c.bg || g < 0.04 || !level) { dots(ctx, x, y, s, DOTS[1], Math.max(0.7, s * 0.07)); return; }
+    const a = Math.round(Math.atan2(-c.gy, -c.gx) / (Math.PI / 4)) * (Math.PI / 4);
+    ctx.save(); ctx.translate(x + s / 2, y + s / 2); ctx.rotate(a);
+    ctx.lineWidth = 0.6 + level * 0.45; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const Ln = s * 0.36, hd = s * 0.2;
+    ctx.beginPath(); ctx.moveTo(-Ln, 0); ctx.lineTo(Ln, 0); ctx.moveTo(Ln - hd, -hd); ctx.lineTo(Ln, 0); ctx.lineTo(Ln - hd, hd); ctx.stroke(); ctx.restore();
+  } else {
+    ctx.fillText(HANZI[c.bg ? 0 : level], x + s / 2, y + s / 2 + s * 0.04);
+  }
+}
+
+/* ---------- colour: one ink, brightness as opacity, so it sits on any theme ---------- */
+function parseRGB(css) {
+  const m = String(css || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?/i);
+  if (m) return {rgb: [+m[1], +m[2], +m[3]].map(Math.round), a: m[4] === undefined ? 1 : parseFloat(m[4]) / (m[4].endsWith('%') ? 100 : 1)};
+  const h = String(css || '').trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (h) { const x = h[1].length === 3 ? h[1].replace(/./g, c => c + c) : h[1]; return {rgb: [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16)), a: 1}; }
+  return null;
+}
+const NA = 48;
+let INK = [], paperInk = false;
+function palette() {
+  let ink = darkQ.matches ? [232, 229, 222] : [40, 40, 40];
+  if (themeOverride) ink = themeOverride;
+  paperInk = (0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2]) / 255 < 0.5;
+  const c = ink.join(',');
+  INK = Array.from({length: NA + 1}, (_, k) => `rgba(${c},${(k / NA).toFixed(3)})`);
+}
+const inkA = a => INK[Math.round(clamp(a) * NA)];
+function setTheme(t) {
+  const ink = t && parseRGB(t.ink);
+  themeOverride = ink ? ink.rgb : null;
+  palette(); render();
+}
+
+/* ---------- frame ---------- */
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const LO = 0.05, HI = 0.68;
+let cell = 7, simT = 0;
+function layout() {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  const W0 = W, H0 = H;
+  W = innerWidth; H = innerHeight;
+  if (!W || !H) return;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cell = Math.round(clamp(Math.min(H, W * 0.5) / 30, 4.5, 7) * STYLES[styleIdx].k);
+  const U0 = U;
+  U = Math.min(H * 1.15, W * 0.45, 380);
+  Lf = U * 0.12; C = Lf * 2.1;
+  if (!big.length || !W0) seed();
+  else {
+    const k = U / U0;
+    for (const e of [...big, ...fishes]) { e.x *= W / W0; e.y *= H / H0; e.L *= k; }
+  }
+  snow = Array.from({length: Math.round(W * H / 2600)}, () => ({x: rnd(0, W), y: rnd(0, H), z: rnd(0.3, 1), ph: rnd(0, TAU)}));
+}
+
+function render() {
+  if (!W || !H) return;
+  const T = simT, st = STYLES[styleIdx], s = cell, h = s / 2;
+  const ents = [big[0], big[1], ...fishes, big[2]];
+  buildGrid(h, T, ents);
+  const cols = Math.ceil(W / s), rows = Math.ceil(H / s);
+  ctx.clearRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (st.id === 'hanzi') ctx.font = `400 ${Math.round(s * 0.9)}px ${CJK}`;
+  const flecks = new Set();
+  if (paperOn) for (const p of snow) flecks.add(Math.floor(p.y / s) * cols + Math.floor(p.x / s));
+  // where the shadows fall: the animals sit a little above the floor, the sun is up and to the left
+  const SD = U * 0.12, sdx = L.x / L.z * SD, sdy = L.y / L.z * SD;
+  const sub = [0, 0, 0, 0];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x0 = i * s, y0 = j * s;
+    let n = 0, v = 0, gx = 0, gy = 0, dim = 0;
+    for (let k = 0; k < 4; k++) {
+      const I = 2 * i + (k & 1), J = 2 * j + (k >> 1);
+      if (I >= NX || J >= NY) { sub[k] = 0; continue; }
+      const o = J * NX + I;
+      if (GI[o]) { n++; v += GV[o]; gx += GX[o]; gy += GY[o]; dim += GD[o]; sub[k] = GV[o]; } else sub[k] = 0;
+    }
+    let c, a, level;
+    if (n >= 2) {
+      v /= n; gx /= n; gy /= n; dim /= n;
+      c = {v, gx, gy, ny: -gy / Math.hypot(gx, gy, 1), sub, bg: false};
+      let t = clamp((v - LO) / (HI - LO));
+      if (paperInk) t = 0.12 + 0.88 * (1 - t);                          // dark ink on a light page: shade like graphite
+      a = dim * (0.3 + 0.7 * Math.pow(t, 0.8));
+      level = Math.max(1, Math.min(st.n - 1, Math.floor(t * (st.n - 1) + BAYER[(j & 3) * 4 + (i & 3)])));
+    } else {
+      // open water: caustic light on the floor, marine snow, rings from a tap; shadows under the animals
+      let rip = 0;
+      for (const r of ripples) {
+        const age = T - r.t, rad = age * Math.max(H, U) * 0.9, d = Math.hypot(x0 + s / 2 - r.x, y0 + s / 2 - r.y);
+        rip = Math.max(rip, (1 - age / 1.6) ** 1.5 * Math.max(0, 1 - Math.abs(d - rad) / (s * 1.3)));
+      }
+      if (!paperOn && rip < 0.05) continue;
+      const fleck = flecks.has(j * cols + i);
+      let ca = 0, shade = 1;
+      if (paperOn) {
+        ca = caustic(x0, y0, T);
+        const I = Math.floor((x0 + s / 2 - sdx) / h), J = Math.floor((y0 + s / 2 - sdy) / h);
+        if (I >= 0 && J >= 0 && I < NX && J < NY && GI[J * NX + I]) shade = 0.15;
+      }
+      const lit = paperOn ? (0.004 + 0.22 * ca) * shade : 0;
+      if (!fleck && rip < 0.05 && hash(i, j) > lit) continue;
+      const bv = (fleck ? 0.5 : 0.25 + 0.55 * ca) * shade;
+      a = Math.max(paperOn ? bv * 0.42 : 0, rip * 0.5);
+      c = {v: bv, gx: 0, gy: 0, ny: 0, sub: [1, 1, 1, 1], bg: true};
+      level = 1;
+      if (rip > 0.4 && st.id !== 'hanzi') level = Math.min(st.n - 1, 2);
+    }
+    if (a < 0.02) continue;
+    ctx.fillStyle = ctx.strokeStyle = inkA(a);
+    draw(ctx, st.id, x0, y0, s, level, c);
+  }
+}
+
+let raf = 0, lastT = 0, acc = 0;
+const STEP = 1 / 30;
+function frame(ms) {
+  raf = requestAnimationFrame(frame);
+  const t = ms / 1000;
+  if (lastT && t - lastT < 1 / 31) return;                              // about 30 frames a second is plenty for glyphs
+  acc += Math.min(0.1, lastT ? t - lastT : 0);
+  lastT = t;
+  let k = 0;
+  while (acc >= STEP && k++ < 4) { step(STEP, simT); simT += STEP; acc -= STEP; }
+  if (acc > STEP) acc = 0;
+  render();
+}
+function start() {
+  cancelAnimationFrame(raf);
+  lastT = 0; acc = 0;
+  if (reduce.matches || document.hidden || hostPaused) { render(); return; }
+  raf = requestAnimationFrame(frame);
+}
+function settle() {                                                     // a still picture: let them swim a moment first
+  for (let i = 0; i < 90; i++) { step(STEP, simT); simT += STEP; }
+  render();
+}
+
+/* ---------- interaction ---------- */
+cv.addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.active = e.pointerType === 'mouse'; });
+cv.addEventListener('pointerleave', () => { ptr.active = false; });
+cv.addEventListener('pointerdown', e => { splash(e.clientX, e.clientY, simT); if (reduce.matches || hostPaused) settle(); });
+const sw = document.getElementById('sw');
+function setStyle(i) {
+  styleIdx = ((i % STYLES.length) + STYLES.length) % STYLES.length;
+  sw.textContent = '字符：' + STYLES[styleIdx].name;
+  if (!EMBED) try { localStorage.setItem('ascii-ocean-style', String(styleIdx)); } catch (e) {}
+  layout(); render();
+}
+function setPaper(on) { paperOn = on; render(); }
+sw.addEventListener('click', () => setStyle(styleIdx + 1));
+addEventListener('keydown', e => {
+  if (EMBED || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = +e.key; if (k >= 1 && k <= STYLES.length) setStyle(k - 1);
+  else if (e.key === 'g' || e.key === 'G') setPaper(!paperOn);
+});
+addEventListener('resize', () => { layout(); render(); });
+document.addEventListener('visibilitychange', start);
+reduce.addEventListener?.('change', start);
+darkQ.addEventListener?.('change', () => { palette(); render(); });
+
+// For a host page: colours, style, the floor switch, and pausing while scrolled out of sight.
+window.asciiOcean = {
+  styles: STYLES.map(s => s.name),
+  setTheme,
+  setStyle: i => { if (i !== styleIdx) setStyle(i); },
+  setPaper: on => { if (on !== paperOn) setPaper(on); },
+  setPaused: p => { if (p !== hostPaused) { hostPaused = p; start(); } },
+};
+
+palette();
+sw.textContent = '字符：' + STYLES[styleIdx].name;
+layout();
+settle();
+start();
+}
+</script>
+</body>
+</html>
