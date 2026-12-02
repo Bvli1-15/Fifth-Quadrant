@@ -364,7 +364,7 @@ function buildGrid(h) {
       const X = I * h + h / 2, Y = J * h + h / 2, md = Math.hypot(X - moon.x, Y - moon.y) / moon.r;
       if (md >= 1) continue;
       const o = J * NX + I, mare = Math.sin(X * 0.11) * Math.sin(Y * 0.13) > 0.55 ? 0.1 : 0;
-      GI[o] = 2; GV[o] = (0.36 - 0.6 * mare) * (1 - 0.35 * md * md);   // a quiet moon, well below the bats GH[o] = moon.r * 0.1 * Math.sqrt(1 - md * md); GD[o] = 0.85;
+      GI[o] = 2; GV[o] = (0.36 - 0.6 * mare) * (1 - 0.35 * md * md); GH[o] = moon.r * 0.1 * Math.sqrt(1 - md * md); GD[o] = 0.85;   // a quiet moon, well below the bats
     }
   }
   for (let I = 0; I < NX; I++) {
