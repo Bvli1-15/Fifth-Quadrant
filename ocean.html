@@ -133,7 +133,16 @@ function whale(x, y) {
 
 /* ---------- hammerhead ---------- */
 const SHARK_K = [[-0.32, 0.012], [-0.25, 0.02], [-0.15, 0.036], [-0.02, 0.058], [0.1, 0.066], [0.22, 0.058], [0.32, 0.042], [0.38, 0.032], [0.42, 0.02], [0.44, 0.0]];
-const sWave = x => S.amp * (0.2 + 0.8 * Math.pow(clamp((0.42 - x) / 0.97), 2)) * Math.sin(S.ph + 6.2 * x) + S.bend * Math.pow(clamp((0.2 - x) / 0.75), 2);
+// the swimming wave: the hammer sweeps a little, the swing grows toward the tail and runs backward;
+// on top of it the body lies along the path the head has just swum (see followTrail)
+const sWave = x => S.amp * (0.3 + 0.7 * Math.pow(clamp((0.42 - x) / 0.97), 1.6)) * Math.sin(S.ph + 6.2 * x) + trailOff(x);
+const TRAIL_N = 48, TRAIL_X0 = 0.47, TRAIL_DX = 1.06 / TRAIL_N;
+function trailOff(x) {
+  const o = S.off;
+  if (!o) return 0;
+  const f = clamp((TRAIL_X0 - x) / TRAIL_DX, 0, TRAIL_N), k = Math.min(TRAIL_N - 1, Math.floor(f));
+  return o[k] + (o[k + 1] - o[k]) * (f - k);
+}
 function shark(x, y) {
   let z = -9;
   const yc = y - sWave(x);
@@ -267,7 +276,7 @@ function fish(x, y) {
 const KIND = {
   whale: {shape: whale, rad: 0.66, dim: 0.72, cruise: 0.085, maxTurn: 0.38, wander: 0.5, wf: 0.11, flat: 0.55, fear: 0.42, scare: 0.35, uturn: 0.25},
   manta: {shape: manta, rad: 1.0, dim: 0.86, cruise: 0.56, maxTurn: 0.9, wander: 0.8, wf: 0.17, flat: 0.35, fear: 0.9, scare: 0.5, uturn: 0.4},
-  shark: {shape: shark, rad: 0.6, dim: 1.0, cruise: 0.24, maxTurn: 1.5, wander: 0.9, wf: 0.21, flat: 0.3, fear: 0.6, scare: 1.0, uturn: 0.55},
+  shark: {shape: shark, rad: 0.62, dim: 1.0, cruise: 0.24, maxTurn: 0.9, wander: 0.7, wf: 0.14, flat: 0.3, fear: 0.6, scare: 1.0, uturn: 0.55},
 };
 let W = 0, H = 0, U = 160, Lf = 20, C = 40;
 let big = [], fishes = [], schools = [], snow = [], ripples = [];
@@ -280,7 +289,7 @@ function makeBig(kind, size, x, y, th) {
   return {kind, K, shape: K.shape, rad: K.rad, dim: K.dim, L: size, x, y, th, v: K.cruise * size, turn: 0, sy: 1,
     ph: rnd(0, TAU), amp: 0.04, fin: rnd(0, TAU), bend: 0, A: 0.15, roll: 0, flash: 0,
     boost: 0, p1: rnd(0, TAU), p2: rnd(0, TAU), out: size * rnd(0.6, 1.4), wasIn: true,
-    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0};
+    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0, trail: [], off: null};
 }
 function makeSchool(x, y, n, dir) {
   const sc = {dir, out: Lf * rnd(2, 6), wasIn: true, next: rnd(3, 7), cx: x, cy: y, size: rnd(0.85, 1.12)};
@@ -359,12 +368,13 @@ function stepBig(e, dt, T) {
   e.boost = Math.max(0, e.boost - dt / (e.kind === 'whale' ? 3.5 : 2.2));
   const vt = K.cruise * e.L * (1 + 1.6 * e.boost + 0.7 * hunting);
   e.v += (vt - e.v) * Math.min(1, dt * 1.5);
-  e.x += Math.cos(e.th) * e.v * dt; e.y += Math.sin(e.th) * e.v * dt;
+  const surge = e.kind === 'shark' ? 1 + 0.07 * Math.sin(2 * e.ph) : 1;    // each tail stroke pushes it on a little
+  e.x += Math.cos(e.th) * e.v * surge * dt; e.y += Math.sin(e.th) * e.v * surge * dt;
   const pace = e.v / (K.cruise * e.L);
   if (e.kind === 'shark') {
-    e.ph += dt * TAU * 0.75 * (0.6 + 0.55 * pace);
-    e.amp = 0.032 + 0.03 * Math.min(1, e.boost + 0.5 * hunting);
-    e.bend = clamp(-e.turn * 0.06, -0.1, 0.1);
+    e.ph += dt * TAU * 0.8 * (0.6 + 0.55 * pace);
+    e.amp = 0.042 + 0.03 * Math.min(1, e.boost + 0.5 * hunting);
+    followTrail(e);
   } else if (e.kind === 'whale') {
     e.ph += dt * TAU * 0.22 * (0.5 + 0.6 * pace);
     e.amp = 0.04 + 0.03 * e.boost;
@@ -375,6 +385,33 @@ function stepBig(e, dt, T) {
     e.A = 0.15 + 0.05 * e.boost;
     e.roll = clamp(-e.turn * 0.45, -0.32, 0.32);
     e.sy = 1 / Math.sqrt(1 + (1.6 * e.A * Math.sin(e.ph)) ** 2);           // the wings rise, so from above the span shrinks
+  }
+}
+
+// Follow the leader: remember where the middle of the body has been. The head end is stiff (a
+// hammerhead's head and gills hardly bend); behind the middle each part lies on that remembered path at
+// its own distance back. off[k] is how far it sits to the side of the straight body line, in body
+// lengths, so the shape function bends along it.
+function followTrail(e) {
+  const c = Math.cos(e.th), s = Math.sin(e.th), Lw = e.L;
+  const tr = e.trail;
+  if (!tr.length) for (let k = 0; k <= 30; k++) tr.push({x: e.x - c * k * Lw / 40, y: e.y - s * k * Lw / 40});
+  if (Math.hypot(e.x - tr[0].x, e.y - tr[0].y) > Lw / 120) tr.unshift({x: e.x, y: e.y});
+  let acc = 0;
+  for (let i = 1; i < tr.length; i++) { acc += Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y); if (acc > 0.75 * Lw) { tr.length = i + 1; break; } }
+  if (!e.off) e.off = new Float32Array(TRAIL_N + 1);
+  let px = e.x, py = e.y, i = 0, done = 0;
+  for (let k = 0; k <= TRAIL_N; k++) {
+    const x = TRAIL_X0 - k * TRAIL_DX;
+    if (x >= 0) { e.off[k] = 0; continue; }
+    let want = -x * Lw - done;
+    while (want > 0 && i < tr.length) {
+      const qx = tr[i].x, qy = tr[i].y, d = Math.hypot(qx - px, qy - py);
+      if (d >= want) { px += (qx - px) * want / d; py += (qy - py) * want / d; done += want; want = 0; }
+      else { px = qx; py = qy; done += d; want -= d; i++; }
+    }
+    if (want > 0) { px -= c * want; py -= s * want; done += want; }        // past the remembered path: straight on back
+    e.off[k] = clamp(((px - e.x) * -s + (py - e.y) * c) / Lw, -0.16, 0.16);
   }
 }
 
@@ -624,7 +661,7 @@ function layout() {
   if (!big.length || !W0) seed();
   else {
     const k = U / U0;
-    for (const e of [...big, ...fishes]) { e.x *= W / W0; e.y *= H / H0; e.L *= k; }
+    for (const e of [...big, ...fishes]) { e.x *= W / W0; e.y *= H / H0; e.L *= k; if (e.trail) e.trail.length = 0; }
   }
   snow = Array.from({length: Math.round(W * H / 2600)}, () => ({x: rnd(0, W), y: rnd(0, H), z: rnd(0.3, 1), ph: rnd(0, TAU)}));
 }
