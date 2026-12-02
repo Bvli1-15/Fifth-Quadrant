@@ -9,7 +9,7 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.11.0';
+const BUILD = '1.11.1';
 const SCENES = {
   ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '海底光斑和海雪',
     styles: ['四分块', '点数密度', '骰子', '八卦', '水纹', '箭头流向', '汉字', '方块阴影'],
@@ -21,7 +21,7 @@ const SCENES = {
     styles: ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'],
     note: '鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。' },
 };
-const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 0, mantaStyle: 0, paper: true };
+const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 7, mantaStyle: 7, paper: true };
 
 const st = () => SillyTavern.getContext();
 
@@ -31,6 +31,13 @@ function settings() {
   // Options that no longer exist fall back to the defaults.
   if (!['all', 'ai'].includes(all[MODULE].where)) all[MODULE].where = 'all';
   if (!SCENES[all[MODULE].scene]) all[MODULE].scene = 'ocean';
+  // 1.11.1: 方块阴影 became the default for the ocean and the mantas. Anyone still on the old default
+  // (四分块, 0) moves over once; picking 四分块 again afterwards sticks.
+  if (!all[MODULE].blockDefault) {
+    if (all[MODULE].oceanStyle === 0) all[MODULE].oceanStyle = 7;
+    if (all[MODULE].mantaStyle === 0) all[MODULE].mantaStyle = 7;
+    all[MODULE].blockDefault = true;
+  }
   delete all[MODULE].backdrop;
   delete all[MODULE].colors;
   return all[MODULE];
