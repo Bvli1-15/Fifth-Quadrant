@@ -11,11 +11,14 @@ const SCENES = {
   ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '海底光斑和海雪',
     styles: ['四分块', '点数密度', '骰子', '八卦', '水纹', '箭头流向', '汉字'],
     note: '鲸、锤头鲨、魔鬼鱼和小鱼群在水里游，颜色取主题文字色。点一下水面，鱼群会散开，鲨鱼会冲过去。' },
+  mantas: { file: 'ocean.html', query: '&cast=manta', title: '魔鬼鱼群', key: 'mantaStyle', paper: '海底光斑和海雪',
+    styles: ['四分块', '点数密度', '骰子', '八卦', '水纹', '箭头流向', '汉字'],
+    note: '一群魔鬼鱼，近的大而清楚，远的小而淡。拍几下翅膀就滑一段，有时排成一串。点一下水面，附近的会受惊躲开。' },
   birds: { file: 'birds.html', title: '字符鸟群', key: 'style', paper: '方格纸和远处的小鸟',
     styles: ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'],
     note: '鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。' },
 };
-const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 0, paper: true };
+const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 0, mantaStyle: 0, paper: true };
 
 const st = () => SillyTavern.getContext();
 
@@ -91,7 +94,7 @@ function attach(banner) {
   const frame = document.createElement('iframe');
   frame.title = sc.title;
   frame.setAttribute('tabindex', '-1');
-  frame.src = `${FOLDER}${sc.file}?embed=1&style=${sceneStyle()}&paper=${s.paper ? 1 : 0}`;
+  frame.src = `${FOLDER}${sc.file}?embed=1${sc.query || ''}&style=${sceneStyle()}&paper=${s.paper ? 1 : 0}`;
   frame.addEventListener('load', () => {
     const a = apiOf(frame);
     if (!a) return;
@@ -240,6 +243,7 @@ function settingsHtml() {
         <label for="ascii_birds_scene">画面</label>
         <select id="ascii_birds_scene" class="text_pole">
           <option value="ocean">字符海洋（鲸、锤头鲨、魔鬼鱼、鱼群）</option>
+          <option value="mantas">魔鬼鱼群</option>
           <option value="birds">字符鸟群</option>
         </select>
         <label for="ascii_birds_where">位置</label>
