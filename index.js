@@ -35,16 +35,29 @@ const sceneStyle = () => Math.min(scene().styles.length - 1, Math.max(0, Number(
 
 let lastColors = '';
 
-// The theme's text colour for the ink; for the paper (what far birds fade toward), the chat tint
-// that sits behind the messages.
-// With no readable theme colours the flock falls back to the phone's light or dark.
+// The ink is the colour the message text is actually drawn in. Some themes switch day and night by
+// recolouring the text directly (a prefers-color-scheme rule) and leave --SmartThemeBodyColor alone, so
+// the variable is only the fallback. The paper (what far birds fade toward) is the chat tint behind the
+// messages; when it no longer fits the ink (both light or both dark), it is dropped and the scene
+// decides light or dark from the ink alone.
+const rgbOf = css => {
+  const m = String(css || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?/i);
+  if (!m) return null;
+  const a = m[4] === undefined ? 1 : parseFloat(m[4]) / (m[4].endsWith('%') ? 100 : 1);
+  return { lum: (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255, a };
+};
 function themeColors() {
   const cs = getComputedStyle(document.body);
   const tint = cs.getPropertyValue('--SmartThemeBlurTintColor').trim();
   const chat = cs.getPropertyValue('--SmartThemeChatTintColor').trim();
-  const ink = cs.getPropertyValue('--SmartThemeBodyColor').trim();
+  const text = document.querySelector('#chat .mes .mes_text');
+  const shown = text ? getComputedStyle(text).color : '';
+  const ink = (rgbOf(shown)?.a > 0.2 ? shown : '') || cs.getPropertyValue('--SmartThemeBodyColor').trim();
   if (!ink) return null;
-  return { bg: chat || tint, ink };
+  let bg = chat || tint;
+  const i = rgbOf(ink), b = rgbOf(bg);
+  if (i && b && b.a > 0.35 && Math.abs(i.lum - b.lum) < 0.3) bg = '';
+  return { bg, ink };
 }
 
 const banners = () => document.querySelectorAll('#chat .ascii-birds-banner');
