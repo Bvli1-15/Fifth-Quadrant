@@ -250,9 +250,13 @@ function manta(x, y) {
     const d = dx * dx + dy * dy;
     if (d < 1) { tk = Math.max(tk, 0.026 * Math.sqrt(1 - d) + 0.008); ALB = 0.42; }
   }
-  if (x < -0.34 && x > -1.0) {                                                         // whip tail: it trails the path the disc
-    const u = (-0.34 - x) / 0.66, w = Math.max(MINW, 0.016 * (1 - 0.75 * u));       // swam, and a wave runs root to tip
-    const yt = Math.abs(y - trailOff(x) - 0.075 * Math.pow(u, 1.4) * Math.sin(1.1 * S.ph - 5.5 * u));
+  if (x < -0.34 && x > -1.0) {
+    // The whip is passive. It trails the path the disc swam, so it only curves where the manta turned,
+    // and each wing beat sends one small ripple down it, root to tip, in step with the stroke; in a
+    // glide (small A) it simply hangs behind.
+    const u = (-0.34 - x) / 0.66, w = Math.max(MINW, 0.016 * (1 - 0.75 * u));
+    const ripple = 0.03 * (S.A / 0.64) * Math.pow(u, 1.6) * Math.sin(S.ph - 1.2 - 2.6 * u);
+    const yt = Math.abs(y - trailOff(x) - ripple);
     if (yt < w && tk < 0.012) { tk = Math.max(tk, 0.02 * (1 - 0.6 * u) * Math.sqrt(1 - (yt / w) ** 2)); ALB = 0.62; THIN = 1; }
   }
   if (tk < 0) return -9;
@@ -486,9 +490,12 @@ function followTrail(e) {
     if (want > 0) { px -= c * want; py -= s * want; done += want; }        // past the remembered path: straight on back
     e.off[k] = clamp(((px - e.x) * -s + (py - e.y) * c) / Lw, -0.16, 0.16);
   }
-  if (e.kind === 'manta') {                                              // the disc is rigid: the whip hangs from its root
-    const kr = Math.round((x0 + 0.34) / ((x0 - x1) / TRAIL_N)), root = e.off[kr];
-    for (let k = 0; k <= TRAIL_N; k++) e.off[k] = k < kr ? 0 : clamp((e.off[k] - root) * 1.25, -0.3, 0.3);
+  if (e.kind === 'manta') {
+    // The disc is rigid and the whip leaves it straight back: take away the offset and the slope the
+    // path has at the root, so only the bend further down remains, curving in gradually.
+    const dxk = (x0 - x1) / TRAIL_N, kr = Math.round((x0 + 0.34) / dxk), root = e.off[kr];
+    const slope = (e.off[Math.min(TRAIL_N, kr + 4)] - root) / 4;
+    for (let k = 0; k <= TRAIL_N; k++) e.off[k] = k < kr ? 0 : clamp(e.off[k] - root - slope * (k - kr), -0.25, 0.25);
   }
 }
 
