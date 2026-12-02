@@ -9,19 +9,21 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.12.0';
+const BUILD = '1.13.0';
+// The ocean and manta styles, in ocean.html's order (index = position).
+const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度'];
 const SCENES = {
   ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '海底光斑和海雪',
-    styles: ['四分块', '点数密度', '骰子', '八卦', '水纹', '箭头流向', '汉字', '方块阴影', '半色调网点', '铜版刻线', '等高线', '盲文点阵', '马赛克瓷砖'],
+    styles: OCEAN_STYLES,
     note: '鲸、锤头鲨、魔鬼鱼和小鱼群在水里游，颜色取主题文字色。点一下水面，鱼群会散开，鲨鱼会冲过去。' },
   mantas: { file: 'ocean.html', query: '&cast=manta', title: '魔鬼鱼群', key: 'mantaStyle', paper: '海底光斑和海雪',
-    styles: ['四分块', '点数密度', '骰子', '八卦', '水纹', '箭头流向', '汉字', '方块阴影', '半色调网点', '铜版刻线', '等高线', '盲文点阵', '马赛克瓷砖'],
+    styles: OCEAN_STYLES,
     note: '一群魔鬼鱼，近的大而清楚，远的小而淡。拍几下翅膀就滑一段，有时排成一串。点一下水面，附近的会受惊躲开。' },
   birds: { file: 'birds.html', title: '字符鸟群', key: 'style', paper: '方格纸和远处的小鸟',
     styles: ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'],
     note: '鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。' },
 };
-const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 7, mantaStyle: 7, paper: true };
+const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 0, mantaStyle: 0, paper: true };
 
 const st = () => SillyTavern.getContext();
 
@@ -31,12 +33,17 @@ function settings() {
   // Options that no longer exist fall back to the defaults.
   if (!['all', 'ai'].includes(all[MODULE].where)) all[MODULE].where = 'all';
   if (!SCENES[all[MODULE].scene]) all[MODULE].scene = 'ocean';
-  // 1.11.1: 方块阴影 became the default for the ocean and the mantas. Anyone still on the old default
-  // (四分块, 0) moves over once; picking 四分块 again afterwards sticks.
-  if (!all[MODULE].blockDefault) {
-    if (all[MODULE].oceanStyle === 0) all[MODULE].oceanStyle = 7;
-    if (all[MODULE].mantaStyle === 0) all[MODULE].mantaStyle = 7;
-    all[MODULE].blockDefault = true;
+  // 1.13: the ocean styles were cut to those with a real range of light and dark, and renumbered. Saved
+  // choices move to the same style in the new list; a dropped style becomes 方块阴影 (0). Before 1.11.1
+  // the default was 四分块, so a 0 saved then means "never chose" and also becomes 方块阴影.
+  if (!all[MODULE].styles2) {
+    const OLD = { 7: 0, 8: 1, 10: 2, 12: 3, 11: 4, 1: 5 };               // 方块阴影 半色调 等高线 马赛克 盲文 点数
+    for (const key of ['oceanStyle', 'mantaStyle']) {
+      const v = Number(all[MODULE][key]);
+      all[MODULE][key] = OLD[v] ?? 0;
+    }
+    all[MODULE].styles2 = true;
+    delete all[MODULE].blockDefault;
   }
   delete all[MODULE].backdrop;
   delete all[MODULE].colors;
