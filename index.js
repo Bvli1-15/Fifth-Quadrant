@@ -9,7 +9,7 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.13.0';
+const BUILD = '1.14.0';
 // The ocean and manta styles, in ocean.html's order (index = position).
 const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度'];
 const SCENES = {
@@ -19,11 +19,14 @@ const SCENES = {
   mantas: { file: 'ocean.html', query: '&cast=manta', title: '魔鬼鱼群', key: 'mantaStyle', paper: '海底光斑和海雪',
     styles: OCEAN_STYLES,
     note: '一群魔鬼鱼，近的大而清楚，远的小而淡。拍几下翅膀就滑一段，有时排成一串。点一下水面，附近的会受惊躲开。' },
+  bats: { file: 'bats.html', title: '倒挂的蝙蝠', key: 'batStyle', paper: '月亮和星星',
+    styles: OCEAN_STYLES,
+    note: '几只蝙蝠倒挂在树枝上，裹着翅膀，偶尔眨眼、转头、伸个懒腰，也会自己飞出去绕一圈再回来。点一下，附近的会惊飞。' },
   birds: { file: 'birds.html', title: '字符鸟群', key: 'style', paper: '方格纸和远处的小鸟',
     styles: ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'],
     note: '鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。' },
 };
-const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 0, mantaStyle: 0, paper: true };
+const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 0, mantaStyle: 0, batStyle: 0, paper: true };
 
 const st = () => SillyTavern.getContext();
 
@@ -81,7 +84,7 @@ function themeColors() {
 }
 
 const banners = () => document.querySelectorAll('#chat .ascii-birds-banner');
-const apiOf = frame => { try { const w = frame?.contentWindow; return w?.asciiOcean || w?.asciiBirds || null; } catch { return null; } };
+const apiOf = frame => { try { const w = frame?.contentWindow; return w?.asciiOcean || w?.asciiBats || w?.asciiBirds || null; } catch { return null; } };
 const eachApi = fn => { for (const b of banners()) { const a = apiOf(b._frame); if (a) fn(a, b); } };
 
 function pushColors(force) {
@@ -261,6 +264,7 @@ function settingsHtml() {
         <select id="ascii_birds_scene" class="text_pole">
           <option value="ocean">字符海洋（鲸、锤头鲨、魔鬼鱼、鱼群）</option>
           <option value="mantas">魔鬼鱼群</option>
+          <option value="bats">倒挂的蝙蝠</option>
           <option value="birds">字符鸟群</option>
         </select>
         <label for="ascii_birds_where">位置</label>
