@@ -21,26 +21,20 @@ html.embed .pill{display:none}
 </head>
 <body>
 <canvas id="cv" aria-label="从正上方看的字符海洋：座头鲸、锤头鲨、魔鬼鱼和小鱼群在游。点一下水面，鱼群会散开，鲨鱼会冲过去"></canvas>
-<button class="pill" id="sw" aria-label="切换字符风格">字符：四分块</button>
+<button class="pill" id="sw" aria-label="切换字符风格">字符：方块阴影</button>
 <script>
 {
+// Only styles with a real range of light and dark: they vary how much of a cell is inked (and the slate/white
+// ramp varies its tone), so lighting, rolls and beats read. Styles that could only switch a stroke or two
+// on and off in one flat ink (四分块, 骰子, 八卦, 水纹, 箭头, 汉字, 铜版刻线) were dropped.
 const STYLES = [
-  {id: 'quad', name: '四分块', k: 1.0, n: 5},
-  {id: 'dots', name: '点数密度', k: 1.1, n: 6},
-  {id: 'dice', name: '骰子', k: 1.45, n: 7},
-  {id: 'bagua', name: '八卦', k: 1.35, n: 4},
-  {id: 'water', name: '水纹', k: 1.25, n: 4},
-  {id: 'arrow', name: '箭头流向', k: 1.35, n: 4},
-  {id: 'hanzi', name: '汉字', k: 1.6, n: 9},
   {id: 'block', name: '方块阴影', k: 1.05, n: 5},
   {id: 'halftone', name: '半色调网点', k: 1.0, n: 5},
-  {id: 'engrave', name: '铜版刻线', k: 1.1, n: 5},
   {id: 'contour', name: '等高线', k: 1.0, n: 5},
-  {id: 'braille', name: '盲文点阵', k: 1.15, n: 9},
   {id: 'mosaic', name: '马赛克瓷砖', k: 1.15, n: 5},
+  {id: 'braille', name: '盲文点阵', k: 1.15, n: 9},
+  {id: 'dots', name: '点数密度', k: 1.1, n: 6},
 ];
-const HANZI = '丶冫氵汐沙波浪潮濤';
-const CJK = '"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif';
 const BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v => (v + 0.5) / 16);
 const TAU = Math.PI * 2;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
@@ -745,49 +739,20 @@ function buildGrid(h, T, ents) {
 
 const DOTS = [[], [[.5, .5]], [[.5, .28], [.5, .72]], [[.5, .27], [.27, .73], [.73, .73]],
   [[.3, .3], [.7, .3], [.3, .7], [.7, .7]], [[.27, .27], [.73, .27], [.5, .5], [.27, .73], [.73, .73]]];
-const PIPS = [[], [[.5, .5]], [[.3, .3], [.7, .7]], [[.3, .3], [.5, .5], [.7, .7]],
-  [[.3, .3], [.7, .3], [.3, .7], [.7, .7]], [[.3, .3], [.7, .3], [.5, .5], [.3, .7], [.7, .7]],
-  [[.3, .28], [.7, .28], [.3, .5], [.7, .5], [.3, .72], [.7, .72]]];
 function dots(ctx, x, y, s, list, r) {
   ctx.beginPath();
   for (const [u, v] of list) { ctx.moveTo(x + u * s + r, y + v * s); ctx.arc(x + u * s, y + v * s, r, 0, TAU); }
   ctx.fill();
 }
 // The quiet styles share 方块阴影's slate/white ramp instead of the plain ink.
-const SLATE_STYLES = new Set(['block', 'halftone', 'engrave', 'contour', 'braille', 'mosaic']);
+const SLATE_STYLES = new Set(['block', 'halftone', 'contour', 'braille', 'mosaic']);
 const BRAILLE = [0, 5, 2, 7, 1, 4, 3, 6].map(i => [(i & 1) ? 0.68 : 0.32, 0.14 + 0.24 * (i >> 1)]);   // a spread-out fill order
-// Engraving: the family of lines p·n = k·sp (n a unit vector), clipped to one cell. Lines are placed in
-// screen space, so with the same direction and spacing they run on unbroken into the next cell.
-function hatch(ctx, x, y, s, nx, ny, sp) {
-  const ux = -ny, uy = nx;
-  const ps = [x * nx + y * ny, (x + s) * nx + y * ny, x * nx + (y + s) * ny, (x + s) * nx + (y + s) * ny];
-  const k0 = Math.ceil(Math.min(...ps) / sp), k1 = Math.floor(Math.max(...ps) / sp);
-  for (let k = k0; k <= k1; k++) {
-    const px = nx * k * sp, py = ny * k * sp;
-    let t0 = -1e9, t1 = 1e9;
-    if (Math.abs(ux) > 1e-6) { const a = (x - px) / ux, b = (x + s - px) / ux; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
-    else if (px < x || px > x + s) continue;
-    if (Math.abs(uy) > 1e-6) { const a = (y - py) / uy, b = (y + s - py) / uy; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
-    else if (py < y || py > y + s) continue;
-    if (t1 > t0) { ctx.moveTo(px + ux * t0, py + uy * t0); ctx.lineTo(px + ux * t1, py + uy * t1); }
-  }
-}
 function draw(ctx, id, x, y, s, level, c) {
   const t = c.ci < 0 ? 1 : (c.ci || 0) / NS;                              // shade 0..1 for the quiet styles
   if (id === 'halftone') {
     // newspaper / screen print: one round dot per cell, the darker the bigger
     const r = c.bg ? s * 0.07 : s * 0.5 * Math.sqrt(0.05 + 0.95 * (c.edge ? t * 0.5 : t));
     ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, r, 0, TAU); ctx.fill();
-    return;
-  }
-  if (id === 'engrave') {
-    // copperplate: fine lines laid along the body's surface (across the slope), closer and heavier where
-    // it is darker, as in an engraving on a banknote
-    if (c.bg) { ctx.fillRect(x + s * 0.3, y + s * 0.5, s * 0.4, Math.max(0.6, s * 0.08)); return; }
-    const g = Math.hypot(c.gx, c.gy), nx = g > 0.03 ? c.gx / g : 0, ny = g > 0.03 ? c.gy / g : 1;
-    const tt = 0.25 + 0.75 * (c.edge ? t * 0.6 : t);                    // even the faintest part keeps a line
-    ctx.lineWidth = 0.6 + 0.8 * tt; ctx.lineCap = 'butt';
-    ctx.beginPath(); hatch(ctx, x, y, s, nx, ny, s * (1.05 - 0.6 * tt)); ctx.stroke();
     return;
   }
   if (id === 'braille') {
@@ -808,17 +773,12 @@ function draw(ctx, id, x, y, s, level, c) {
     ctx.fill();
     return;
   }
-  if (id === 'quad') {
-    const h = s / 2, rank = [0, 3, 1, 2].sort((a, b) => c.sub[b] - c.sub[a]);
-    for (let k = 0; k < level; k++) { const q = rank[k]; ctx.fillRect(x + (q & 1) * h, y + (q >> 1) * h, h, h); }
-  } else if (id === 'block') {
-    // The terminal shade ramp ░ ▒ ▓ █, painted as a 4×4 pattern of little squares rather than typed,
-    // so every phone draws it the same and the texture runs on unbroken from cell to cell. The
-    // silhouette and the open water take the lightest shade.
+  if (id === 'block') {
     // A tall bar, like a block glyph in a terminal cell: a gap either side and a hairline above and
     // below, so a body reads as columns. ░ ▒ ▓ are fine 1-pixel dither patterns (tiled in screen
-    // space, so they run on from cell to cell), █ is solid; the colour comes from the slate ramp.
-    const lv = c.bg ? 0 : c.edge ? 1 : level;                           // a cell the outline cuts through: ░
+    // space, so they run on from cell to cell), █ is solid; the colour comes from the slate ramp. Cells
+    // the outline cuts through take the lightest ░.
+    const lv = c.bg ? 0 : c.edge ? 1 : level;
     if (c.bg) { ctx.fillRect(x + s * 0.28, y + s * 0.5, s * 0.44, Math.max(0.8, s * 0.1)); return; }   // a short dash of open water
     const bx = x + s * 0.14, by = y + s * 0.04, bw = s * 0.72, bh = s * 0.92;
     if (lv >= 4) { ctx.fillRect(bx, by, bw, bh); return; }
@@ -826,44 +786,9 @@ function draw(ctx, id, x, y, s, level, c) {
     ctx.fillStyle = blockPattern(lv, c.ci);
     ctx.fillRect(bx, by, bw, bh);
     ctx.fillStyle = prev;
-  } else if (id === 'dots') {
-    dots(ctx, x, y, s, DOTS[level], Math.max(0.9, s * 0.12));
-  } else if (id === 'dice') {
-    if (!level) return;
-    if (!c.bg) { ctx.save(); ctx.globalAlpha = 0.35; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x + 1.2, y + 1.2, s - 2.4, s - 2.4, s * 0.18) : ctx.rect(x + 1.2, y + 1.2, s - 2.4, s - 2.4); ctx.stroke(); ctx.restore(); }
-    dots(ctx, x, y, s, PIPS[level], Math.max(0.7, s * 0.075));
-  } else if (id === 'bagua') {
-    const th = Math.max(1, s * 0.12), x1 = x + s * 0.12, x2 = x + s * 0.88, g1 = x + s * 0.42, g2 = x + s * 0.58;
-    if (c.bg) { ctx.fillRect(x1, y + s * 0.5 - th / 2, g1 - x1, th); ctx.fillRect(g2, y + s * 0.5 - th / 2, x2 - g2, th); return; }
-    const order = c.ny < -0.08 ? [0, 1, 2] : c.ny > 0.08 ? [2, 1, 0] : [1, 0, 2];
-    const solid = [false, false, false];
-    for (let k = 0; k < level; k++) solid[order[k]] = true;
-    for (let k = 0; k < 3; k++) {
-      const yy = y + s * (0.24 + k * 0.26) - th / 2;
-      if (solid[k]) ctx.fillRect(x1, yy, x2 - x1, th);
-      else { ctx.fillRect(x1, yy, g1 - x1, th); ctx.fillRect(g2, yy, x2 - g2, th); }
-    }
-  } else if (id === 'water') {
-    if (!level || c.bg) { dots(ctx, x, y, s, DOTS[1], Math.max(0.7, s * 0.08)); return; }
-    const g = Math.hypot(c.gx, c.gy), a = g > 0.02 ? Math.atan2(c.gy, c.gx) + Math.PI / 2 : 0;
-    ctx.save(); ctx.translate(x + s / 2, y + s / 2); ctx.rotate(a);
-    ctx.lineWidth = Math.max(0.8, s * 0.09); ctx.lineCap = 'round'; ctx.beginPath();
-    for (let k = 0; k < level; k++) {
-      const oy = (k - (level - 1) / 2) * s * 0.24;
-      for (let q = 0; q <= 8; q++) { const u = -0.42 + q * 0.105, px = u * s, py = oy + Math.sin(u * 7.5) * s * 0.1; q ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
-    }
-    ctx.stroke(); ctx.restore();
-  } else if (id === 'arrow') {
-    const g = Math.hypot(c.gx, c.gy);
-    if (c.bg || g < 0.04 || !level) { dots(ctx, x, y, s, DOTS[1], Math.max(0.7, s * 0.07)); return; }
-    const a = Math.round(Math.atan2(-c.gy, -c.gx) / (Math.PI / 4)) * (Math.PI / 4);
-    ctx.save(); ctx.translate(x + s / 2, y + s / 2); ctx.rotate(a);
-    ctx.lineWidth = 0.6 + level * 0.45; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const Ln = s * 0.36, hd = s * 0.2;
-    ctx.beginPath(); ctx.moveTo(-Ln, 0); ctx.lineTo(Ln, 0); ctx.moveTo(Ln - hd, -hd); ctx.lineTo(Ln, 0); ctx.lineTo(Ln - hd, hd); ctx.stroke(); ctx.restore();
-  } else {
-    ctx.fillText(HANZI[c.bg ? 0 : level], x + s / 2, y + s / 2 + s * 0.04);
+    return;
   }
+  dots(ctx, x, y, s, DOTS[level], Math.max(0.9, s * 0.12));               // 点数密度
 }
 
 /* ---------- colour: one ink, brightness as opacity, so it sits on any theme ---------- */
@@ -959,7 +884,6 @@ function render() {
     for (let j = 1; j < rows; j++) ctx.fillRect(0, j * s, W, lw);
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (st.id === 'hanzi') ctx.font = `400 ${Math.round(s * 0.9)}px ${CJK}`;
   const flecks = new Set();
   if (paperOn) for (const p of snow) flecks.add(Math.floor(p.y / s) * cols + Math.floor(p.x / s));
   const sub = [0, 0, 0, 0];
@@ -1006,7 +930,7 @@ function render() {
       a = Math.max(paperOn ? bv * 0.42 : 0, rip * 0.4);
       c = {v: bv, gx: 0, gy: 0, ny: 0, sub: [1, 1, 1, 1], bg: true, ci: Math.round(NS * 0.3), dim: 1};
       level = 1;
-      if (rip > 0.4 && st.id !== 'hanzi') level = Math.min(st.n - 1, 2);
+      if (rip > 0.4) level = Math.min(st.n - 1, 2);
     }
     if (!(a >= 0.02)) continue;                                        // also drops a NaN, never a full-grid flash
     if (st.id === 'contour' && !c.bg) continue;                           // the animals are drawn as contours below
