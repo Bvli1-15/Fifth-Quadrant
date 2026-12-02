@@ -7,6 +7,9 @@
 
 const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
+// Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
+// keeping an old copy in the browser cache after an update.
+const BUILD = '1.7.0';
 const SCENES = {
   ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '海底光斑和海雪',
     styles: ['四分块', '点数密度', '骰子', '八卦', '水纹', '箭头流向', '汉字'],
@@ -94,7 +97,7 @@ function attach(banner) {
   const frame = document.createElement('iframe');
   frame.title = sc.title;
   frame.setAttribute('tabindex', '-1');
-  frame.src = `${FOLDER}${sc.file}?embed=1${sc.query || ''}&style=${sceneStyle()}&paper=${s.paper ? 1 : 0}`;
+  frame.src = `${FOLDER}${sc.file}?embed=1${sc.query || ''}&v=${BUILD}&style=${sceneStyle()}&paper=${s.paper ? 1 : 0}`;
   frame.addEventListener('load', () => {
     const a = apiOf(frame);
     if (!a) return;
