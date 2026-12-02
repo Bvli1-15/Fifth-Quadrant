@@ -32,6 +32,7 @@ const STYLES = [
   {id: 'water', name: '水纹', k: 1.25, n: 4},
   {id: 'arrow', name: '箭头流向', k: 1.35, n: 4},
   {id: 'hanzi', name: '汉字', k: 1.6, n: 9},
+  {id: 'block', name: '方块阴影', k: 1.25, n: 5},
 ];
 const HANZI = '丶冫氵汐沙波浪潮濤';
 const CJK = '"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif';
@@ -729,6 +730,21 @@ function draw(ctx, id, x, y, s, level, c) {
   if (id === 'quad') {
     const h = s / 2, rank = [0, 3, 1, 2].sort((a, b) => c.sub[b] - c.sub[a]);
     for (let k = 0; k < level; k++) { const q = rank[k]; ctx.fillRect(x + (q & 1) * h, y + (q >> 1) * h, h, h); }
+  } else if (id === 'block') {
+    // The terminal shade ramp ░ ▒ ▓ █, painted as a 4×4 pattern of little squares rather than typed,
+    // so every phone draws it the same and the texture runs on unbroken from cell to cell. The
+    // silhouette and the open water take the lightest shade.
+    const lv = c.bg ? 0 : c.edge ? 1 : level, q = s / 4;              // a cell the outline cuts through: ░
+    if (lv >= 4) { ctx.fillRect(x, y, s, s); return; }
+    if (c.bg) { ctx.fillRect(x + q, y + q, q, q); return; }                 // a single grain of ░ in open water
+    ctx.beginPath();
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) {
+      const on = lv === 1 ? !(r & 1) && !(k & 1)                                // ░ a quarter
+        : lv === 2 ? !((r + k) & 1)                                              // ▒ half, a checkerboard
+        : !((r & 1) && (k & 1));                                                 // ▓ three quarters
+      if (on) ctx.rect(x + k * q, y + r * q, q, q);
+    }
+    ctx.fill();
   } else if (id === 'dots') {
     dots(ctx, x, y, s, DOTS[level], Math.max(0.9, s * 0.12));
   } else if (id === 'dice') {
@@ -841,7 +857,7 @@ function render() {
     let c, a, level;
     if (n >= 2 || thin) {
       v /= n; gx /= n; gy /= n; dim /= n;
-      c = {v, gx, gy, ny: -gy / Math.hypot(gx, gy, 1), sub, bg: false};
+      c = {v, gx, gy, ny: -gy / Math.hypot(gx, gy, 1), sub, bg: false, edge: n < 4};
       let t = clamp((v - LO) / (HI - LO));
       if (paperInk) t = 0.12 + 0.88 * (1 - t);                          // dark ink on a light page: shade like graphite
       a = dim * (0.3 + 0.7 * Math.pow(t, 0.8));
