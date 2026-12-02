@@ -219,8 +219,15 @@ function shark(x, y) {
 // bottom the wings are nearly flat. One clear squeeze per beat, rather than two small ones.
 const mantaLift = (x, sp) => S.A * (0.55 + Math.sin(S.ph + 2.4 * x - 1.1 * sp));
 function manta(x, y) {
-  // banking into a turn: the inside wing foreshortens, the outside one spreads
-  y /= 1 - Math.sign(y) * S.bank;
+  // Roll: in a turn the whole disc banks about its long axis by φ, inside wing down. A point at
+  // body-side Y and height z shows at y = Y·cosφ + z·sinφ and stands at −Y·sinφ + z·cosφ. The wing's
+  // height near Y is about lift·Y², so solve y = Y·cosφ + lift·Y²·sinφ for Y (a few damped steps).
+  // The inside wing then shows narrower and pulled in; the raised outside wing's tip swings toward
+  // the midline.
+  const cr = S.cr, sr = S.sr;
+  let Y = y / cr;
+  if (sr) for (let k = 0; k < 5; k++) { const a = mantaLift(x, Math.abs(Y)); Y += ((y - a * Y * Y * sr) / cr - Y) * 0.7; }
+  y = Y;
   const ya = Math.abs(y);
   let s = ya;
   for (let k = 0; k < 3; k++) { const a = Math.abs(mantaLift(x, s)) + 1e-4; s = Math.sinh(2 * a * ya) / (2 * a); }
@@ -263,7 +270,8 @@ function manta(x, y) {
   SPEC = 0.4; SPOW = 30;
   // the full bend sets the outline above; the shading takes about half of it, or a wing turned away
   // from the light goes too dark to read at banner size
-  return tk * 1.7 + 0.4 * lift * s * s + S.roll * y * 0.3;
+  // height toward us after the roll: the whole disc tilts, so the side turned to the light brightens
+  return (tk * 1.7 + 0.4 * lift * s * s) * cr - Y * sr * 0.75;
 }
 
 /* ---------- small fish: a slim silver body and a forked tail that wags ---------- */
@@ -313,7 +321,7 @@ function makeBig(kind, size, x, y, th) {
   return {kind, K, shape: K.shape, rad: K.rad, dim: K.dim, L: size, x, y, th, v: K.cruise * size, turn: 0, sy: 1,
     ph: rnd(0, TAU), amp: 0.04, fin: rnd(0, TAU), bend: 0, A: 0.15, roll: 0, flash: 0,
     boost: 0, p1: rnd(0, TAU), p2: rnd(0, TAU), out: size * rnd(0.6, 1.4), wasIn: true,
-    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0, trail: [], off: null, bank: 0,
+    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0, trail: [], off: null, rollA: 0, cr: 1, sr: 0,
     layer: kind === 'shark' ? 1 : 0, fq: 1, spook: null, spookT: 0,
     gliding: false, glideT: rnd(2, 6), lead: null, leadT: rnd(3, 8)};
 }
@@ -463,8 +471,8 @@ function stepBig(e, dt, T) {
     if (e.boost > 0.3) e.gliding = false;
     e.A += ((e.gliding ? 0.05 : 0.64 + 0.08 * e.boost) - e.A) * Math.min(1, dt * 1.6);  // at the top the tips stand near 65°
     e.ph += dt * 2.5 * e.fq * (0.55 + 0.5 * pace) * (e.gliding ? 0.4 : 1);
-    e.roll = clamp(-e.turn * 0.45, -0.32, 0.32);
-    e.bank = clamp(e.turn * 0.5, -0.3, 0.3);
+    e.rollA += (clamp(e.turn * 1.4, -0.52, 0.52) - e.rollA) * Math.min(1, dt * 2.5);   // up to ~30°, eased in and out
+    e.cr = Math.cos(e.rollA); e.sr = Math.sin(e.rollA);
     followTrail(e);
   }
 }
@@ -652,7 +660,7 @@ function splash(x, y, T) {
    Light and glyphs: every half cell gets a height from whichever animal is on top; the
    normal comes from neighbouring heights of the same animal; brightness picks the glyph.
    ====================================================================================== */
-let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT;
+let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT, SHD = new Uint8Array(0), SCOLS = 0;
 function alloc(n) {
   GH = new Float32Array(n); GA = new Float32Array(n); GS = new Float32Array(n); GP = new Float32Array(n);
   GI = new Uint16Array(n); GT = new Uint8Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n);
@@ -667,7 +675,16 @@ function buildGrid(h, T, ents) {
   const n = NX * NY;
   if (!GH || GH.length < n) alloc(n);
   GI.fill(0, 0, n);
+  // Shadow map, one entry per glyph cell. Every covered point is cast down the light onto the floor:
+  // the higher it stands (the animal swims above the floor; nearer ones higher; a raised wing higher
+  // still), the further its shadow falls. So the shadow shifts and changes shape as an animal rolls
+  // and beats, apart from the body itself.
+  const s2 = 2 * h, SC = Math.ceil(W / s2), SR = Math.ceil(H / s2);
+  if (SHD.length < SC * SR) SHD = new Uint8Array(SC * SR);
+  SHD.fill(0, 0, SC * SR); SCOLS = SC;
+  const kx = -L.x / L.z, ky0 = -L.y / L.z;
   ents.forEach((e, idx) => {
+    const h0 = U * (0.05 + 0.12 * e.dim);
     S = e; MINW = 0.55 * h / e.L;
     const Lw = e.L, c = Math.cos(e.th), s = Math.sin(e.th), R = Lw * e.rad, ky = 1 / (Lw * e.sy);
     const I0 = Math.max(0, Math.floor((e.x - R) / h)), I1 = Math.min(NX - 1, Math.ceil((e.x + R) / h));
@@ -679,6 +696,8 @@ function buildGrid(h, T, ents) {
       if (z < -5) continue;
       const o = J * NX + I;
       GH[o] = z * Lw; GA[o] = ALB; GS[o] = SPEC; GP[o] = SPOW; GI[o] = idx + 1; GD[o] = e.dim; GT[o] = THIN;
+      const hh = h0 + z * Lw, si = Math.floor((I * h + h / 2 + kx * hh) / s2), sj = Math.floor((J * h + h / 2 + ky0 * hh) / s2);
+      if (si >= 0 && sj >= 0 && si < SC && sj < SR) SHD[sj * SC + si] = 1;
     }
   });
   for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
@@ -809,8 +828,6 @@ function render() {
   if (st.id === 'hanzi') ctx.font = `400 ${Math.round(s * 0.9)}px ${CJK}`;
   const flecks = new Set();
   if (paperOn) for (const p of snow) flecks.add(Math.floor(p.y / s) * cols + Math.floor(p.x / s));
-  // where the shadows fall: the animals sit a little above the floor, the sun is up and to the left
-  const SD = U * 0.12, sdx = L.x / L.z * SD, sdy = L.y / L.z * SD;
   const sub = [0, 0, 0, 0];
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const x0 = i * s, y0 = j * s;
@@ -845,8 +862,7 @@ function render() {
       let ca = 0, shade = 1;
       if (paperOn) {
         ca = caustic(x0, y0, T);
-        const I = Math.floor((x0 + s / 2 - sdx) / h), J = Math.floor((y0 + s / 2 - sdy) / h);
-        if (I >= 0 && J >= 0 && I < NX && J < NY && GI[J * NX + I]) shade = 0.15;
+        if (SHD[j * SCOLS + i]) shade = 0.15;
       }
       const lit = paperOn ? (0.004 + 0.22 * ca) * shade : 0;
       if (!fleck && rip < 0.05 && hash(i, j) > lit) continue;
