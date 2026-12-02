@@ -47,6 +47,8 @@ const adiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));   // a −
 // Embedded in another page (?embed): no controls, no storage, a see-through background, colours
 // and switches handed in by the host through window.asciiOcean.
 const QS = new URLSearchParams(location.search);
+// Who is in the water: the mixed sea (default), or ?cast=manta for nothing but manta rays.
+const CAST = QS.get('cast') === 'manta' ? 'manta' : 'sea';
 const EMBED = QS.has('embed');
 if (EMBED) document.documentElement.classList.add('embed');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -289,7 +291,9 @@ function makeBig(kind, size, x, y, th) {
   return {kind, K, shape: K.shape, rad: K.rad, dim: K.dim, L: size, x, y, th, v: K.cruise * size, turn: 0, sy: 1,
     ph: rnd(0, TAU), amp: 0.04, fin: rnd(0, TAU), bend: 0, A: 0.15, roll: 0, flash: 0,
     boost: 0, p1: rnd(0, TAU), p2: rnd(0, TAU), out: size * rnd(0.6, 1.4), wasIn: true,
-    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0, trail: [], off: null};
+    nextU: rnd(6, 14), u: 0, uDir: 1, hunger: rnd(0, 0.6), hunt: null, huntT: 0, tap: null, tapT: 0, trail: [], off: null,
+    layer: kind === 'shark' ? 1 : 0, fq: 1, spook: null, spookT: 0,
+    gliding: false, glideT: rnd(2, 6), lead: null, leadT: rnd(3, 8)};
 }
 function makeSchool(x, y, n, dir) {
   const sc = {dir, out: Lf * rnd(2, 6), wasIn: true, next: rnd(3, 7), cx: x, cy: y, size: rnd(0.85, 1.12)};
@@ -303,6 +307,19 @@ function makeSchool(x, y, n, dir) {
 function seed() {
   big = []; fishes = []; schools = [];
   const side = () => Math.random() < 0.5 ? 0 : Math.PI;
+  if (CAST === 'manta') {
+    // a loose squadron: near ones big and bright, far ones small and faint, mostly heading the same way
+    const n = clamp(Math.round(W / 170), 3, 8), dir = side();
+    for (let k = 0; k < n; k++) {
+      const z = rnd(0, 1), e = makeBig('manta', U * 0.42 * (0.5 + 0.55 * z), W * (k + rnd(0.15, 0.85)) / n, H * rnd(0.25, 0.75),
+        (Math.random() < 0.8 ? dir : dir + Math.PI) + rnd(-0.3, 0.3));
+      e.dim = 0.5 + 0.5 * z; e.fq = 1.3 - 0.45 * z;                        // small, far ones beat a little faster
+      e.v = e.K.cruise * e.L;
+      big.push(e);
+    }
+    big.sort((a, b) => a.dim - b.dim);                                      // the far ones are drawn first
+    return;
+  }
   const slots = [0.18, 0.5, 0.82].sort(() => Math.random() - 0.5);
   big.push(makeBig('whale', U * 1.6, W * slots[0], H * rnd(0.42, 0.58), side() + rnd(-0.2, 0.2)));
   big.push(makeBig('manta', U * 0.42, W * slots[1], H * rnd(0.35, 0.65), side() + rnd(-0.3, 0.3)));
@@ -332,8 +349,36 @@ function stepBig(e, dt, T) {
   // room between the big animals
   for (const o of big) {
     if (o === e) continue;
+    if (e.kind === 'manta' && o.kind === 'manta') {                        // mantas drift into a loose, shared heading
+      const d = Math.hypot(e.x - o.x, e.y - o.y);
+      if (d < (e.L + o.L) * 2.2) { vx += Math.cos(o.th) * 0.22; vy += Math.sin(o.th) * 0.22; }
+    }
     const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 1, m = (e.L * e.rad + o.L * o.rad) * 0.45;
     if (d < m) { vx += dx / d * (1 - d / m) * 0.9; vy += dy / d * (1 - d / m) * 0.9; }
+  }
+  // in a squadron, a manta now and then tucks in behind a neighbour at about its own depth and follows
+  // it for a while, so short chains form and break up again
+  if (CAST === 'manta' && e.kind === 'manta') {
+    e.leadT -= dt;
+    if (e.leadT < 0) {
+      e.leadT = rnd(6, 12); e.lead = null;
+      if (Math.random() < 0.55) {
+        let best = null, bd = Infinity;
+        for (const o of big) {
+          if (o === e || o.lead === e || Math.abs(o.dim - e.dim) > 0.22) continue;
+          const d = Math.hypot(o.x - e.x, o.y - e.y);
+          if (d < bd && d < (e.L + o.L) * 4) { bd = d; best = o; }
+        }
+        e.lead = best;
+      }
+    }
+    if (e.lead) {
+      const o = e.lead, gap = (o.L + e.L) * 1.15;
+      const tx = o.x - Math.cos(o.th) * gap, ty = o.y - Math.sin(o.th) * gap;
+      const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1;
+      vx += dx / d * Math.min(1.2, d / e.L); vy += dy / d * Math.min(1.2, d / e.L);
+      e.boost = Math.max(e.boost, d > gap ? 0.15 : 0);                       // a little faster to catch up
+    }
   }
   // the shark hunts: hunger builds; it picks the nearest school in view and goes for it
   let hunting = 0;
@@ -352,6 +397,12 @@ function stepBig(e, dt, T) {
     }
   }
   // a tap: the shark darts at it
+  if (e.spook) {                                                          // startled: bank hard away from the tap
+    e.spookT -= dt;
+    const dx = e.x - e.spook.x, dy = e.y - e.spook.y, d = Math.hypot(dx, dy) || 1;
+    vx += dx / d * 2.6; vy += dy / d * 2.6;
+    if (e.spookT < 0) e.spook = null;
+  }
   if (e.tap) {
     e.tapT -= dt;
     const dx = e.tap.x - e.x, dy = e.tap.y - e.y, d = Math.hypot(dx, dy) || 1;
@@ -366,7 +417,7 @@ function stepBig(e, dt, T) {
   e.turn += (rate - e.turn) * Math.min(1, dt * 3);
   e.th += e.turn * dt;
   e.boost = Math.max(0, e.boost - dt / (e.kind === 'whale' ? 3.5 : 2.2));
-  const vt = K.cruise * e.L * (1 + 1.6 * e.boost + 0.7 * hunting);
+  const vt = K.cruise * e.L * (1 + 1.6 * e.boost + 0.7 * hunting) * (e.gliding ? 0.82 : 1);
   e.v += (vt - e.v) * Math.min(1, dt * 1.5);
   const surge = e.kind === 'shark' ? 1 + 0.07 * Math.sin(2 * e.ph) : 1;    // each tail stroke pushes it on a little
   e.x += Math.cos(e.th) * e.v * surge * dt; e.y += Math.sin(e.th) * e.v * surge * dt;
@@ -381,8 +432,12 @@ function stepBig(e, dt, T) {
     e.fin += dt * (0.7 + 0.6 * e.boost);
     e.bend = clamp(-e.turn * 0.12, -0.05, 0.05);
   } else {
-    e.ph += dt * 1.7 * (0.55 + 0.5 * pace);
-    e.A = 0.15 + 0.05 * e.boost;
+    // a few beats, then wings held out in a glide; a fright ends any glide
+    e.glideT -= dt;
+    if (e.glideT < 0) { e.gliding = !e.gliding; e.glideT = e.gliding ? rnd(1.2, 3) : rnd(3, 7); }
+    if (e.boost > 0.3) e.gliding = false;
+    e.A += ((e.gliding ? 0.035 : 0.15 + 0.05 * e.boost) - e.A) * Math.min(1, dt * 1.6);
+    e.ph += dt * 1.7 * e.fq * (0.55 + 0.5 * pace) * (e.gliding ? 0.4 : 1);
     e.roll = clamp(-e.turn * 0.45, -0.32, 0.32);
     e.sy = 1 / Math.sqrt(1 + (1.6 * e.A * Math.sin(e.ph)) ** 2);           // the wings rise, so from above the span shrinks
   }
@@ -515,6 +570,11 @@ function splash(x, y, T) {
   for (const e of big) { const d = Math.hypot(e.x - x, e.y - y); if (e.kind === 'shark' && d < nd) { nd = d; near = e; } }
   if (near) { near.tap = {x, y}; near.tapT = 1.8; near.boost = 1; near.hunt = null; }
   for (const e of big) if (e.kind !== 'shark') e.boost = Math.max(e.boost, 0.7);
+  for (const e of big) {                                                  // mantas close to the tap flinch away
+    if (e.kind !== 'manta') continue;
+    const d = Math.hypot(e.x - x, e.y - y);
+    if (d < e.L * 2.2 + H * 0.5) { e.spook = {x, y}; e.spookT = 1.4; e.boost = 1; }
+  }
 }
 
 /* ======================================================================================
@@ -669,7 +729,7 @@ function layout() {
 function render() {
   if (!W || !H) return;
   const T = simT, st = STYLES[styleIdx], s = cell, h = s / 2;
-  const ents = [big[0], big[1], ...fishes, big[2]];
+  const ents = [...big.filter(e => !e.layer), ...fishes, ...big.filter(e => e.layer)];
   buildGrid(h, T, ents);
   const cols = Math.ceil(W / s), rows = Math.ceil(H / s);
   ctx.clearRect(0, 0, W, H);
