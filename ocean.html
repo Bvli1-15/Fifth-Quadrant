@@ -7,6 +7,10 @@
 <style>
 /* 字符海洋: the lit-glyph sea creatures from Vuoto/lit-glyphs (whale, hammerhead, manta), swimming
    together with small fish schools. Seen from straight above; sunlight comes through the surface.
+   Made for a banner a few lines tall: the big animals are kept small enough to fit in whole and are the
+   only things drawn in the chosen style; the small fish are one mark each, a texture on the same grid;
+   the water is a few faint points, and it answers what swims through it with a wake that spreads and
+   fades.
    Embedded (?embed=1) the page is see-through and the ink colour comes from the host. */
 :root{color-scheme:light dark;--bg:#f8f8f6;--ink:#2a2a2a}
 @media (prefers-color-scheme:dark){:root{--bg:#0b0b0c;--ink:#e8e5de}}
@@ -313,7 +317,7 @@ const KIND = {
   shark: {shape: shark, rmin: 0.45, rad: 0.62, dim: 1.0, cruise: 0.24, maxTurn: 0.9, wander: 0.7, wf: 0.14, flat: 0.3, fear: 0.6, scare: 1.0, uturn: 0.55},
 };
 let W = 0, H = 0, U = 160, Lf = 20, C = 40;
-let big = [], fishes = [], schools = [], snow = [], ripples = [];
+let big = [], fishes = [], schools = [], ripples = [];
 const RIP_LIFE = 1.1;
 let RIP_R = 60;                                                           // set from the banner size in layout()
 const ptr = {x: 0, y: 0, active: false};
@@ -333,7 +337,7 @@ function makeSchool(x, y, n, dir) {
   for (let k = 0; k < n; k++) {
     fishes.push({sc, x: x + rnd(-1, 1) * Lf * 1.6, y: y + rnd(-1, 1) * Lf * 0.9, vx: Math.cos(dir) * C, vy: Math.sin(dir) * C,
       th: dir, turn: 0, ph: rnd(0, TAU), amp: 0.08, bend: 0, flash: 0, alarm: 0, wa: rnd(0, TAU),
-      L: Lf * sc.size * rnd(0.88, 1.1), dim: rnd(0.75, 1), shape: fish, rad: 0.56, sy: 1, kind: 'fish', rollA: 0, cr: 1, sr: 0});
+      L: Lf * sc.size * rnd(0.88, 1.1), dim: rnd(0.75, 1), depth: rnd(0, 1), shape: fish, rad: 0.56, sy: 1, kind: 'fish', rollA: 0, cr: 1, sr: 0});
   }
 }
 function seed() {
@@ -343,7 +347,7 @@ function seed() {
     // a squadron: near ones big and bright, far ones small and faint, each swimming its own way
     const n = clamp(Math.round(W / 170), 3, 8);
     for (let k = 0; k < n; k++) {
-      const z = rnd(0, 1), e = makeBig('manta', U * 0.42 * (0.68 + 0.4 * z), W * (k + rnd(0.15, 0.85)) / n, H * rnd(0.25, 0.75),
+      const z = rnd(0, 1), e = makeBig('manta', U * 0.36 * (0.68 + 0.4 * z), W * (k + rnd(0.15, 0.85)) / n, H * rnd(0.25, 0.75),
         side() + rnd(-0.35, 0.35));                                          // each its own way
       e.dim = 0.5 + 0.5 * z; e.fq = 1.3 - 0.45 * z;                        // small, far ones beat a little faster
       e.v = e.K.cruise * e.L;
@@ -353,11 +357,11 @@ function seed() {
     return;
   }
   const slots = [0.18, 0.5, 0.82].sort(() => Math.random() - 0.5);
-  big.push(makeBig('whale', U * 1.6, W * slots[0], H * rnd(0.42, 0.58), side() + rnd(-0.2, 0.2)));
-  big.push(makeBig('manta', U * 0.42, W * slots[1], H * rnd(0.35, 0.65), side() + rnd(-0.3, 0.3)));
-  big.push(makeBig('shark', U * 1.25, W * slots[2], H * rnd(0.35, 0.65), side() + rnd(-0.3, 0.3)));
-  const ns = clamp(Math.round(W * H / 50000), W > 300 ? 2 : 1, 7);
-  for (let k = 0; k < ns; k++) makeSchool(W * (k + rnd(0.2, 0.8)) / ns, H * rnd(0.25, 0.75), Math.round(rnd(6, 11)), side() + rnd(-0.4, 0.4));
+  big.push(makeBig('whale', U * 0.9, W * slots[0], H * rnd(0.42, 0.58), side() + rnd(-0.2, 0.2)));
+  big.push(makeBig('manta', U * 0.34, W * slots[1], H * rnd(0.35, 0.65), side() + rnd(-0.3, 0.3)));
+  big.push(makeBig('shark', U * 0.75, W * slots[2], H * rnd(0.35, 0.65), side() + rnd(-0.3, 0.3)));
+  const ns = clamp(Math.round(W * H / 30000), 2, 6);
+  for (let k = 0; k < ns; k++) makeSchool(W * (k + rnd(0.2, 0.8)) / ns, H * rnd(0.25, 0.75), Math.round(rnd(12, 22)), side() + rnd(-0.4, 0.4));
 }
 
 function stepBig(e, dt, T) {
@@ -637,11 +641,36 @@ function step(dt, T) {
   for (const e of big) stepBig(e, dt, T);
   keepCompany(dt);
   stepFish(dt, T);
-  for (const p of snow) {                                                   // marine snow drifting with a slow current
-    p.x += (-3 + Math.sin(T * 0.4 + p.ph) * 2) * p.z * dt; p.y += (1.5 + Math.cos(T * 0.3 + p.ph) * 1.5) * p.z * dt;
-    if (p.x < -5) p.x = W + 5; if (p.x > W + 5) p.x = -5; if (p.y < -5) p.y = H + 5; if (p.y > H + 5) p.y = -5;
-  }
+  stepWake(dt);
   ripples = ripples.filter(r => T - r.t < RIP_LIFE);
+}
+
+/* The wake: one value per glyph cell. Every fish leaves a little in the cell it is in, a frightened one
+   more; the big animals leave more just behind them. It spreads to the neighbouring cells and fades in
+   a couple of seconds, and the water draws a faint point wherever there is some. */
+let WC = 0, WR = 0, WK = new Float32Array(0), WT = new Float32Array(0);
+const TAIL = {whale: -0.5, shark: -0.34, manta: -0.4};
+function stepWake(dt) {
+  if (!WK.length) return;
+  const s = cell, put = (x, y, v) => {
+    const i = Math.floor(x / s), j = Math.floor(y / s);
+    if (i >= 0 && j >= 0 && i < WC && j < WR) WK[j * WC + i] = Math.min(1.6, WK[j * WC + i] + v);
+  };
+  for (const f of fishes) put(f.x, f.y, 0.035 + 0.1 * f.alarm);
+  for (const e of big) {
+    const c = Math.cos(e.th), sn = Math.sin(e.th), pace = clamp(e.v / (e.K.cruise * e.L), 0.5, 2.5);
+    for (let k = 0; k < 3; k++) {
+      const a = (TAIL[e.kind] - 0.05 * k) * e.L, b = (k - 1) * 0.35 * s;
+      put(e.x + c * a - sn * b, e.y + sn * a + c * b, 0.09 * pace * (0.4 + 0.6 * e.dim));
+    }
+  }
+  const fade = Math.exp(-dt * 1.1);
+  for (let j = 0; j < WR; j++) for (let i = 0; i < WC; i++) {
+    const o = j * WC + i, v = WK[o];
+    const l = i > 0 ? WK[o - 1] : v, r = i < WC - 1 ? WK[o + 1] : v, u = j > 0 ? WK[o - WC] : v, d = j < WR - 1 ? WK[o + WC] : v;
+    WT[o] = (v * 0.6 + (l + r + u + d) * 0.1) * fade;
+  }
+  [WK, WT] = [WT, WK];
 }
 
 function splash(x, y, T) {
@@ -668,7 +697,7 @@ function splash(x, y, T) {
    Light and glyphs: every half cell gets a height from whichever animal is on top; the
    normal comes from neighbouring heights of the same animal; brightness picks the glyph.
    ====================================================================================== */
-let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT, GB, SHD = new Uint8Array(0), SCOLS = 0;
+let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT, GB;
 function alloc(n) {
   GH = new Float32Array(n); GA = new Float32Array(n); GS = new Float32Array(n); GP = new Float32Array(n);
   GI = new Uint16Array(n); GT = new Uint8Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n); GB = new Float32Array(n);
@@ -683,16 +712,7 @@ function buildGrid(h, T, ents) {
   const n = NX * NY;
   if (!GH || GH.length < n) alloc(n);
   GI.fill(0, 0, n);
-  // Shadow map, one entry per glyph cell. Every covered point is cast down the light onto the floor:
-  // the higher it stands (the animal swims above the floor; nearer ones higher; a raised wing higher
-  // still), the further its shadow falls. So the shadow shifts and changes shape as an animal rolls
-  // and beats, apart from the body itself.
-  const s2 = 2 * h, SC = Math.ceil(W / s2), SR = Math.ceil(H / s2);
-  if (SHD.length < SC * SR) SHD = new Uint8Array(SC * SR);
-  SHD.fill(0, 0, SC * SR); SCOLS = SC;
-  const kx = -L.x / L.z, ky0 = -L.y / L.z;
   ents.forEach((e, idx) => {
-    const h0 = U * (0.05 + 0.12 * e.dim);
     S = e; MINW = 0.55 * h / e.L;
     const Lw = e.L, c = Math.cos(e.th), s = Math.sin(e.th), R = Lw * e.rad, ky = 1 / (Lw * e.sy);
     const I0 = Math.max(0, Math.floor((e.x - R) / h)), I1 = Math.min(NX - 1, Math.ceil((e.x + R) / h));
@@ -720,8 +740,6 @@ function buildGrid(h, T, ents) {
       if (z < -5) continue;
       const o = J * NX + I;
       GH[o] = z * Lw; GB[o] = bx * Lw; GA[o] = ALB; GS[o] = SPEC; GP[o] = SPOW; GI[o] = idx + 1; GD[o] = e.dim; GT[o] = THIN;
-      const hh = h0 + z * Lw, si = Math.floor((I * h + h / 2 + kx * hh) / s2), sj = Math.floor((J * h + h / 2 + ky0 * hh) / s2);
-      if (si >= 0 && sj >= 0 && si < SC && sj < SR) SHD[sj * SC + si] = 1;
     }
   });
   for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
@@ -880,20 +898,21 @@ function layout() {
   cell = Math.round(clamp(Math.min(H, W * 0.5) / 30, 4.5, 7) * STYLES[styleIdx].k);
   const U0 = U;
   U = Math.min(H * 1.15, W * 0.45, 380);
-  Lf = U * 0.12; C = Lf * 2.1;
+  Lf = clamp(cell * 1.3, 6, 12); C = U * 0.25;                          // a fish is one mark; it swims at the old pace
   RIP_R = clamp(H * 0.32, 28, 90);
   if (!big.length || !W0) seed();
   else {
     const k = U / U0;
     for (const e of [...big, ...fishes]) { e.x *= W / W0; e.y *= H / H0; e.L *= k; if (e.trail) e.trail.length = 0; }
   }
-  snow = Array.from({length: Math.round(W * H / 2600)}, () => ({x: rnd(0, W), y: rnd(0, H), z: rnd(0.3, 1), ph: rnd(0, TAU)}));
+  WC = Math.ceil(W / cell); WR = Math.ceil(H / cell);
+  WK = new Float32Array(WC * WR); WT = new Float32Array(WC * WR);
 }
 
 function render() {
   if (!W || !H) return;
   const T = simT, st = STYLES[styleIdx], s = cell, h = s / 2;
-  const ents = [...big.filter(e => !e.layer), ...fishes, ...big.filter(e => e.layer)];
+  const ents = [...big.filter(e => !e.layer), ...big.filter(e => e.layer)];
   buildGrid(h, T, ents);
   const cols = Math.ceil(W / s), rows = Math.ceil(H / s);
   ctx.clearRect(0, 0, W, H);
@@ -905,8 +924,6 @@ function render() {
     for (let j = 1; j < rows; j++) ctx.fillRect(0, j * s, W, lw);
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const flecks = new Set();
-  if (paperOn) for (const p of snow) flecks.add(Math.floor(p.y / s) * cols + Math.floor(p.x / s));
   const sub = [0, 0, 0, 0];
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const x0 = i * s, y0 = j * s;
@@ -928,7 +945,7 @@ function render() {
       c.dim = dim; c.bay = BAYER[(j & 3) * 4 + (i & 3)];
       level = Math.max(1, Math.min(st.n - 1, Math.floor(t * (st.n - 1) + BAYER[(j & 3) * 4 + (i & 3)])));
     } else {
-      // open water: caustic light on the floor, marine snow, rings from a tap; shadows under the animals
+      // open water: a few faint points that breathe slowly, the wake, rings from a tap
       let rip = 0;
       for (const r of ripples) {
         // a small ring that slows as it spreads and fades out; past its life it is skipped
@@ -938,20 +955,16 @@ function render() {
         const rad = RIP_R * (1 - (1 - p) * (1 - p)), d = Math.hypot(x0 + s / 2 - r.x, y0 + s / 2 - r.y);
         rip = Math.max(rip, (1 - p) * (1 - p) * Math.max(0, 1 - Math.abs(d - rad) / (s * 0.8)));
       }
-      if (!paperOn && rip < 0.05) continue;
-      const fleck = flecks.has(j * cols + i);
-      let ca = 0, shade = 1;
-      if (paperOn) {
-        ca = caustic(x0, y0, T);
-        if (SHD[j * SCOLS + i]) shade = 0.15;
-      }
-      const lit = paperOn ? (0.004 + 0.22 * ca) * shade : 0;
-      if (!fleck && rip < 0.05 && hash(i, j) > lit) continue;
-      const bv = (fleck ? 0.5 : 0.25 + 0.55 * ca) * shade;
-      a = Math.max(paperOn ? bv * 0.42 : 0, rip * 0.4);
-      c = {v: bv, gx: 0, gy: 0, ny: 0, sub: [1, 1, 1, 1], bg: true, ci: Math.round(NS * 0.3), dim: 1};
-      level = 1;
-      if (rip > 0.4) level = Math.min(st.n - 1, 2);
+      const wk = paperOn && i < WC && j < WR ? Math.min(1, WK[j * WC + i]) : 0;
+      const idle = paperOn && hash(i, j) < 0.022 ? 0.1 + 0.06 * Math.sin(T * (0.3 + 0.4 * hash(j, i)) + 6.28 * hash(i + 3, j)) : 0;
+      const w = Math.max(wk > 0.12 ? 0.08 + 0.4 * wk : 0, idle);
+      if (w < 0.05 && rip < 0.05) continue;
+      a = Math.max(w, rip * 0.4);
+      const ps = Math.max(1, s * (0.13 + 0.12 * Math.max(wk, rip)));
+      if (SLATE_STYLES.has(st.id)) { ctx.fillStyle = SLATE[Math.round(NS * (0.25 + 0.35 * Math.max(wk, rip)))]; ctx.globalAlpha = clamp(a * 1.6, 0.12, 0.7); }
+      else { ctx.fillStyle = inkA(a * 0.8); ctx.globalAlpha = 1; }
+      ctx.fillRect(x0 + s / 2 - ps / 2, y0 + s / 2 - ps / 2, ps, ps);
+      continue;
     }
     if (!(a >= 0.02)) continue;                                        // also drops a NaN, never a full-grid flash
     if ((st.id === 'contour' || st.id === 'engrave') && !c.bg) continue;  // the animals are drawn as lines below
@@ -964,6 +977,49 @@ function render() {
   ctx.globalAlpha = 1;
   if (st.id === 'contour') contours(h);
   if (st.id === 'engrave') engrave(h);
+  drawFish(s);
+}
+
+/* The small fish: one short stroke each, in the middle of its cell and along its heading, never on top
+   of a big animal and never two in a cell. Near ones (and any that turn hard or take fright) are
+   stronger: a school flashes as it wheels, like sardines catching the light. Five strengths, drawn in
+   batches. The same marks in every style, so the fish stay a texture and the big animals stay the
+   picture. */
+const FISH_A = [0.28, 0.42, 0.58, 0.74, 0.9];
+let fishSeen = new Uint32Array(0), fishFrame = 0;
+function drawFish(s) {
+  const cols = Math.ceil(W / s), rows = Math.ceil(H / s);
+  if (fishSeen.length < cols * rows) fishSeen = new Uint32Array(cols * rows);
+  fishFrame++;
+  const bins = FISH_A.map(() => []);
+  const order = fishes.slice().sort((p, q) => q.depth - p.depth);          // the nearest gets the cell
+  for (const f of order) {
+    const i = Math.floor(f.x / s), j = Math.floor(f.y / s);
+    if (i < 0 || j < 0 || i >= cols || j >= rows) continue;
+    const o = j * cols + i;
+    if (fishSeen[o] === fishFrame) continue;
+    const I = 2 * i, J = 2 * j;                                           // under a big animal: hidden
+    if (I < NX && J < NY && (GI[J * NX + I] || GI[J * NX + I + 1] || GI[(J + 1) * NX + I] || GI[(J + 1) * NX + I + 1])) continue;
+    fishSeen[o] = fishFrame;
+    const flash = Math.max(clamp(Math.abs(f.turn) / 3.5), f.alarm);
+    const b = 0.3 + 0.4 * f.depth + 0.3 * flash;
+    bins[clamp(Math.floor(b * FISH_A.length), 0, FISH_A.length - 1)].push(i, j, f.th);
+  }
+  const slate = SLATE_STYLES.has(STYLES[styleIdx].id), r = s * 0.3;
+  ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1, s * 0.16);
+  bins.forEach((l, k) => {
+    if (!l.length) return;
+    const A = FISH_A[k];
+    if (slate) { ctx.strokeStyle = SLATE[Math.round(NS * (0.35 + 0.5 * A))]; ctx.globalAlpha = 0.4 + 0.6 * A; }
+    else { ctx.strokeStyle = inkA(A * 0.85); ctx.globalAlpha = 1; }
+    ctx.beginPath();
+    for (let q = 0; q < l.length; q += 3) {
+      const cx = (l[q] + 0.5) * s, cy = (l[q + 1] + 0.5) * s, dx = Math.cos(l[q + 2]) * r, dy = Math.sin(l[q + 2]) * r;
+      ctx.moveTo(cx - dx, cy - dy); ctx.lineTo(cx + dx, cy + dy);
+    }
+    ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
 }
 
 // 等高线: lines of equal height over each animal's back, like a relief map, run with marching squares on

@@ -9,14 +9,14 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.17.0';
+const BUILD = '1.18.0';
 // The ocean and manta styles, in ocean.html's order (index = position).
 const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '放射', '随形线'];   // new ones go at the end, so saved choices keep their place
 const SCENES = {
-  ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '海底光斑和海雪',
+  ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '水里的点和尾迹',
     styles: OCEAN_STYLES,
     note: '鲸、锤头鲨、魔鬼鱼和小鱼群在水里游，颜色取主题文字色。点一下水面，鱼群会散开，鲨鱼会冲过去。' },
-  mantas: { file: 'ocean.html', query: '&cast=manta', title: '魔鬼鱼群', key: 'mantaStyle', paper: '海底光斑和海雪',
+  mantas: { file: 'ocean.html', query: '&cast=manta', title: '魔鬼鱼群', key: 'mantaStyle', paper: '水里的点和尾迹',
     styles: OCEAN_STYLES,
     note: '一群魔鬼鱼，近的大而清楚，远的小而淡。拍几下翅膀就滑一段，有时排成一串。点一下水面，附近的会受惊躲开。' },
   bats: { file: 'bats.html', title: '倒挂的蝙蝠', key: 'batStyle', paper: '星星',
