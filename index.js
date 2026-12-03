@@ -9,9 +9,9 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.15.0';
+const BUILD = '1.17.0';
 // The ocean and manta styles, in ocean.html's order (index = position).
-const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '六分块', '八分格', '放射', '随形线'];   // new ones go at the end, so saved choices keep their place
+const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '放射', '随形线'];   // new ones go at the end, so saved choices keep their place
 const SCENES = {
   ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '海底光斑和海雪',
     styles: OCEAN_STYLES,
@@ -47,6 +47,16 @@ function settings() {
     }
     all[MODULE].styles2 = true;
     delete all[MODULE].blockDefault;
+  }
+  // 1.17: 六分块 (6) and 八分格 (7) were taken out. 放射 and 随形线 move up to 6 and 7; a choice of
+  // either dropped style becomes 方块阴影 (0).
+  if (!all[MODULE].styles3) {
+    const MOVE = { 6: 0, 7: 0, 8: 6, 9: 7 };
+    for (const key of ['oceanStyle', 'mantaStyle', 'batStyle']) {
+      const v = Number(all[MODULE][key]);
+      if (v in MOVE) all[MODULE][key] = MOVE[v];
+    }
+    all[MODULE].styles3 = true;
   }
   delete all[MODULE].backdrop;
   delete all[MODULE].colors;
