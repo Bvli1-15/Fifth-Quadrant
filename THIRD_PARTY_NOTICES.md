@@ -2,7 +2,7 @@
 
 ## stackedlol/ascii-sharks
 
-本项目的字符渲染方法来自 **[stackedlol/ascii-sharks](https://github.com/stackedlol/ascii-sharks)**，原作者 **drewdi**（仓库由 [stackedlol](https://github.com/stackedlol) 维护）。字符海洋、字符鲨鱼这一创意及其画法都属于原作者，本项目只是把海洋换成了天空，把鲨鱼和鱼群换成了鸟群。
+本项目的字符渲染方法来自 **[stackedlol/ascii-sharks](https://github.com/stackedlol/ascii-sharks)**，原作者 **drewdi**（仓库由 [stackedlol](https://github.com/stackedlol) 维护）。字符海洋、字符鲨鱼这一创意及其画法都属于原作者。本项目最早把海洋换成了天空、把鲨鱼和鱼群换成了鸟群（`birds.html`），后来又加入了字符海洋（`ocean.html`）和倒挂的蝙蝠（`bats.html`），见下文各节。
 
 - 原仓库：https://github.com/stackedlol/ascii-sharks
 - 参考版本：[`fff1af0`](https://github.com/stackedlol/ascii-sharks/commit/fff1af0a4d1ba6315d02982bd904b83ca016a14e)（2026-11-19）
@@ -17,7 +17,7 @@
 
 ### 本项目新写的内容
 
-`index.html` 中的代码是为本项目重新编写的，没有直接复制原仓库的源文件。鸟的剪影与扇翅、滑翔动作，引导点，点击惊飞，以及单文件页面结构，都是新增的。
+`birds.html`、`ocean.html`、`bats.html` 中的代码是为本项目重新编写的，没有直接复制原仓库的源文件。鸟的剪影与扇翅、滑翔动作，引导点，点击惊飞，以及单文件页面结构，都是新增的。
 
 无论是否构成“substantial portions”，本项目都保留原作者的版权与许可声明，以示尊重。
 
@@ -65,11 +65,11 @@ SOFTWARE.
 
 ## 字符海洋（`ocean.html`）
 
-鲸、锤头鲨、魔鬼鱼的身体与光照取自作者本人的 [Vuoto/lit-glyphs](https://github.com/Bvli1-15/Vuoto/tree/main/lit-glyphs)（MIT），七种字符风格（四分块、点数密度、骰子、八卦、水纹、箭头流向、汉字）也来自那里。小鱼的形状、所有动物的自由游动（漫游、转身、躲开彼此、鲨鱼追鱼群、鱼群的分离 / 对齐 / 聚合与惊慌传递）、点击涟漪，以及把几种动物放进同一片海的做法，是为这个插件新写的。
+鲸、锤头鲨、魔鬼鱼的身体与光照取自作者本人的 [Vuoto/lit-glyphs](https://github.com/Bvli1-15/Vuoto/tree/main/lit-glyphs)（MIT），六种字符风格（方块阴影、半色调网点、等高线、马赛克瓷砖、盲文点阵、点数密度）和日间忧郁灰 / 夜间白色的色阶也来自那里。lit-glyphs 最初的四分块、骰子、八卦、水纹、箭头流向、汉字只能开关一两笔、表现不出明暗，海洋里没有采用。小鱼的形状、所有动物的自由游动（漫游、转身、躲开彼此、鲨鱼追鱼群、鱼群的分离 / 对齐 / 聚合与惊慌传递）、点击涟漪，以及把几种动物放进同一片海的做法，是为这个插件新写的。
 
 鱼群运动用的是通用的 Reynolds boids 思路，与 ascii-sharks 一脉相承。
 
-「方块阴影」风格用终端明暗方块 ░ ▒ ▓ █ 表现明暗、轮廓一律用最淡的 ░、日间忧郁灰、夜间白色的配色、竖长方块和淡方格纸；这里的方块是逐格画出的抖动图案，不是字体字符，颜色和代码为本插件新写。
+「方块阴影」风格用终端明暗方块 ░ ▒ ▓ █ 表现明暗、轮廓一律用最淡的 ░、日间忧郁灰、夜间白色的配色、竖长方块和淡方格纸；这里的方块是逐格画出的抖动图案，不是字体字符，颜色和代码都是独立编写的。
 
 ## 倒挂的蝙蝠（`bats.html`）
 
