@@ -11,7 +11,7 @@ const FOLDER = new URL('.', import.meta.url).href;
 // keeping an old copy in the browser cache after an update.
 const BUILD = '1.15.0';
 // The ocean and manta styles, in ocean.html's order (index = position).
-const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度'];
+const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '六分块', '八分格', '放射', '随形线'];   // new ones go at the end, so saved choices keep their place
 const SCENES = {
   ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '海底光斑和海雪',
     styles: OCEAN_STYLES,
