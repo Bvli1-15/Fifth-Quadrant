@@ -1,12 +1,12 @@
 {
-  "display_name": "字符海洋 · 鸟群 ASCII Ocean & Birds",
+  "display_name": "第五象限 Fifth Quadrant",
   "loading_order": 100,
   "requires": [],
   "optional": [],
   "js": "index.js",
   "css": "style.css",
   "author": "Bvli1-15",
-  "version": "1.16.0",
-  "homePage": "https://github.com/Bvli1-15/SillyTavern-AsciiBirds",
+  "version": "1.16.1",
+  "homePage": "https://github.com/Bvli1-15/Fifth-Quadrant",
   "auto_update": true
 }

@@ -253,7 +253,7 @@ function settingsHtml() {
   <div class="ascii-birds-settings">
     <div class="inline-drawer">
       <div class="inline-drawer-toggle inline-drawer-header">
-        <b>字符海洋 · 鸟群</b>
+        <b>第五象限</b>
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
       </div>
       <div class="inline-drawer-content">
