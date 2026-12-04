@@ -2,7 +2,7 @@
 
 ## stackedlol/ascii-sharks
 
-本项目的字符渲染方法来自 **[stackedlol/ascii-sharks](https://github.com/stackedlol/ascii-sharks)**，原作者 **drewdi**（仓库由 [stackedlol](https://github.com/stackedlol) 维护）。字符海洋、字符鲨鱼这一创意及其画法都属于原作者。本项目最早把海洋换成了天空、把鲨鱼和鱼群换成了鸟群，后来改成了字符海洋（`ocean.html`）和倒挂的蝙蝠（`bats.html`），见下文各节。鸟群和水母群在 1.20.0 里拿掉了。
+本项目的字符渲染方法来自 **[stackedlol/ascii-sharks](https://github.com/stackedlol/ascii-sharks)**，原作者 **drewdi**（仓库由 [stackedlol](https://github.com/stackedlol) 维护）。字符海洋、字符鲨鱼这一创意及其画法都属于原作者。本项目最早把海洋换成了天空、把鲨鱼和鱼群换成了鸟群，后来改成了字符海洋（`ocean.html`）、倒挂的蝙蝠（`bats.html`）和睡觉的猫（`cats.html`），见下文各节。鸟群和水母群在 1.20.0 里拿掉了。
 
 - 原仓库：https://github.com/stackedlol/ascii-sharks
 - 参考版本：[`fff1af0`](https://github.com/stackedlol/ascii-sharks/commit/fff1af0a4d1ba6315d02982bd904b83ca016a14e)（2026-11-19）
@@ -17,7 +17,7 @@
 
 ### 本项目新写的内容
 
-`ocean.html`、`bats.html` 中的代码是为本项目重新编写的，没有直接复制原仓库的源文件。单文件页面结构、点击时的反应等都是新增的。
+`ocean.html`、`bats.html`、`cats.html` 中的代码是为本项目重新编写的，没有直接复制原仓库的源文件。单文件页面结构、点击时的反应等都是新增的。
 
 无论是否构成“substantial portions”，本项目都保留原作者的版权与许可声明，以示尊重。
 
@@ -58,3 +58,7 @@ SOFTWARE.
 ## 倒挂的蝙蝠（`bats.html`）
 
 蝙蝠的身体（翅膀的骨架与翼膜、耳朵、颈毛）取自作者本人的 [Vuoto/lit-glyphs/bats](https://github.com/Bvli1-15/Vuoto/tree/main/lit-glyphs/bats)（MIT），在这里重画成用翅膀裹住身体的倒挂姿势；树枝、星星、倒挂时的动作（摇晃、呼吸、眨眼、转头）、翻身起飞、飞行与回巢，是为这个插件新写的。字符风格与配色和字符海洋共用同一套代码。
+
+## 睡觉的猫（`cats.html`）
+
+猫的身体、睡姿和动作（呼吸、抖耳朵、尾巴、抬头、睁眼）是为这个插件新画的，不来自其他作品。字符风格与配色和字符海洋共用同一套代码。

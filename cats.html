@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>睡觉的猫</title>
+<style>
+/* 睡觉的猫: seen from straight above, a cat curled up asleep in the afternoon sun, breathing, an ear
+   twitching now and then, the tail tip moving. Tap and it lifts its head and opens its eyes, the one
+   colour in the picture. The rendering and styles are the ones the ocean uses. Embedded (?embed=1)
+   the page is see-through and the ink colour comes from the host. */
+:root{color-scheme:light dark;--bg:#f8f8f6;--ink:#2a2a2a}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0c;--ink:#e8e5de}}
+:root[data-plate=dark]{color-scheme:dark;--bg:#0b0b0b;--ink:#e8e5de}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;font:14px/1.4 -apple-system,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.cap{position:fixed;left:max(18px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));pointer-events:none}
+.cap h1{margin:0;font:600 clamp(24px,5vw,34px)/1.1 "Songti SC","Noto Serif SC","Noto Serif CJK SC",serif}
+.cap p{margin:6px 0 0;opacity:.55;font-size:14px}
+.pill{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));min-height:44px;padding:0 16px;border-radius:22px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--ink);font:inherit;cursor:pointer}
+.pill:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+html.embed,html.embed body{background:transparent;color-scheme:normal}
+html.embed .pill,html.embed .cap{display:none}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-label="从正上方看，一只猫团成一圈睡在午后的阳光里，慢慢呼吸，耳朵偶尔抖一下，尾巴尖轻轻晃。点一下，它会抬起头，睁开眼睛看你"></canvas>
+<div class="cap"><h1>睡觉的猫</h1><p>点一下，它会抬头看你</p></div>
+<button class="pill" id="sw" aria-label="切换字符风格">字符：方块阴影</button>
+<script>
+{
+const STYLES = [
+  {id: 'block', name: '方块阴影', k: 1.05, n: 5},
+  {id: 'halftone', name: '半色调网点', k: 1.0, n: 5},
+  {id: 'contour', name: '等高线', k: 1.0, n: 5},
+  {id: 'mosaic', name: '马赛克瓷砖', k: 1.15, n: 5},
+  {id: 'braille', name: '盲文点阵', k: 1.15, n: 9},
+  {id: 'dots', name: '点数密度', k: 1.1, n: 6},
+  {id: 'star', name: '放射', k: 1.3, n: 7},
+  {id: 'engrave', name: '随形线', k: 1.0, n: 5},
+];
+const BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v => (v + 0.5) / 16);
+const TAU = Math.PI * 2;
+const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const adiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));   // a − b, wrapped to ±π
+
+
+// Embedded in another page (?embed): no controls, no storage, a see-through background, colours and
+// switches handed in by the host through window.asciiCats.
+const QS = new URLSearchParams(location.search);
+const EMBED = QS.has('embed');
+if (EMBED) document.documentElement.classList.add('embed');
+const DARK_PLATE = document.documentElement.dataset.plate === 'dark';  // a gallery page that is always night
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const darkQ = matchMedia('(prefers-color-scheme: dark)');
+
+let styleIdx = 0, paperOn = true, hostPaused = false, themeOverride = null;
+if (EMBED) {
+  styleIdx = clamp(parseInt(QS.get('style'), 10) || 0, 0, STYLES.length - 1);
+  paperOn = QS.get('paper') !== '0';
+} else try {
+  const v = parseInt(localStorage.getItem('ascii-cats-style'), 10); if (v >= 0 && v < STYLES.length) styleIdx = v;
+} catch (e) {}
+
+/* afternoon light from the upper left, a little in front */
+const L = (() => { const x = -0.45, y = -0.55, z = 0.7, l = Math.hypot(x, y, z); return {x: x / l, y: y / l, z: z / l}; })();
+const HV = (() => { const x = L.x, y = L.y, z = L.z + 1, l = Math.hypot(x, y, z); return {x: x / l, y: y / l, z: z / l}; })();
+
+/* ======================================================================================
+   The cat, seen from the side, lying asleep with its head down on its front paws. Cat space:
+   x toward the head, y down, unit = U (about half its length); the floor is at y = FLOOR.
+   From above, a curled cat is a round disc and nothing more at this size; from the side it
+   is the shape everyone knows: the arch of the back, the round rump, the head low in front,
+   two pointed ears standing up, the tail along the floor round the front. Every part is a
+   height (how far it bulges toward us), joined with a soft maximum, cut flat at the floor.
+   ====================================================================================== */
+const P_BODY = 1, P_HEAD = 2, P_EAR = 3, P_TAIL = 4, P_PAW = 5, P_MUZ = 6;
+const FLOOR = 0.5;
+const smax = (a, b, k) => { const h = clamp(0.5 + 0.5 * (a - b) / k); return b + (a - b) * h + k * h * (1 - h); };
+const dome = (d2, r, top) => d2 < r * r ? top * Math.sqrt(1 - d2 / (r * r)) : -1;
+const edome = (x, y, cx, cy, rx, ry, top) => { const u = (x - cx) / rx, v = (y - cy) / ry, d = u * u + v * v; return d < 1 ? top * Math.sqrt(1 - d) : -1; };
+
+// per-frame pose of one cat
+function pose(c) {
+  const br = Math.sin(c.breath), wk = c.wake;
+  c.br = br;
+  // the head: down on the paws asleep; awake, it comes up and turns a little toward us
+  const hx = 0.66 - 0.04 * wk, hy = 0.1 - 0.3 * wk;
+  c.head = {x: hx, y: hy, rx: 0.33, ry: 0.29, top: 0.5 + 0.06 * wk};
+  c.muz = {x: hx + 0.24 - 0.06 * wk, y: hy + 0.12 - 0.04 * wk, r: 0.12, top: 0.44};
+  // two ears on top of the head, the far one a little behind and lower; either may twitch back
+  c.ears = [0, 1].map(k => {
+    const tw = k ? c.twR : c.twL, lean = -0.12 - 0.35 * tw + 0.1 * wk;
+    const bx = hx + (k ? -0.13 : 0.08), by = hy - 0.17 - (k ? 0 : 0.02);
+    return {bx, by, dx: Math.sin(lean), dy: -Math.cos(lean), len: 0.27 + 0.04 * wk, hb: 0.13, top: k ? 0.36 : 0.46, far: k};
+  });
+  // eyes: asleep, one shut slit on the near side; awake, two open, the head turned toward us
+  c.eyes = wk > 0.6 ? [{x: hx + 0.07, y: hy + 0.0}, {x: hx + 0.2, y: hy + 0.0}] : [{x: hx + 0.13, y: hy + 0.01}];
+  // the tail: from under the rump along the floor, round the front, the tip curling up by the paws
+  const tl = c.tail || (c.tail = {x: new Float32Array(30), y: new Float32Array(30)});
+  for (let i = 0; i < 30; i++) {
+    const s = i / 29, x = -0.78 + 1.42 * s, rise = s > 0.72 ? Math.pow((s - 0.72) / 0.28, 2) : 0;
+    const sway = rise * (0.08 * Math.sin(c.tailPh) + 0.22 * c.flick);
+    tl.x[i] = x + sway * 0.5; tl.y[i] = FLOOR - 0.09 - rise * 0.24 + sway * 0.0 - 0.02 * Math.sin(s * 3);
+  }
+}
+// nearest point on a polyline: distance², and the parameter along it
+function nearest(X, Y, n, x, y) {
+  let best = 1e9, bs = 0;
+  for (let i = 0; i < n - 1; i++) {
+    const ax = X[i], ay = Y[i], dx = X[i + 1] - ax, dy = Y[i + 1] - ay;
+    const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy));
+    const ex = ax + dx * t - x, ey = ay + dy * t - y, d = ex * ex + ey * ey;
+    if (d < best) { best = d; bs = (i + t) / (n - 1); }
+  }
+  return [best, bs];
+}
+// the cat at a point: height (cat units, −1 outside), and its albedo, part and a coordinate along it
+const HIT = {h: 0, a: 0, p: 0, b: 0};
+function catAt(c, x, y) {
+  if (y > FLOOR) return false;
+  let h = -1, a = 0.5, p = 0;
+  const put = (hh, part, alb) => { if (hh <= 0) return; if (h < 0) { h = hh; p = part; a = alb; return; } const m = smax(hh, h, 0.025); if (hh > h) { p = part; a = alb; } h = m; };
+  const b1 = 1 + 0.03 * c.br;                                          // breathing lifts the back a little
+  const stripe = Math.pow(0.5 + 0.5 * Math.cos(x * 9.5 + 0.6 * y), 8);  // a faint tabby banding over the back
+  put(edome(x, y, -0.08, 0.2, 0.68, 0.46 * b1, 0.58), P_BODY, 0.5 - 0.05 * stripe);   // the body, lying, the back arched
+  put(dome((x + 0.42) ** 2 + (y - 0.06) ** 2, 0.44 * b1, 0.66), P_BODY, 0.5 - 0.05 * stripe);   // the rump, rounder and higher
+  put(dome((x - 0.32) ** 2 + (y - 0.22) ** 2, 0.3, 0.5), P_BODY, 0.5);  // chest and shoulder
+  const pw = edome(x, y, c.head.x + 0.2, FLOOR - 0.07, 0.24, 0.08, 0.3); put(pw, P_PAW, 0.56);   // front paws under the chin
+  // tail
+  const [td, ts] = nearest(c.tail.x, c.tail.y, 30, x, y), tw = 0.085 - 0.025 * ts;
+  if (td < tw * tw) put(0.42 + tw * Math.sqrt(1 - td / (tw * tw)), P_TAIL, 0.47 - 0.07 * Math.pow(0.5 + 0.5 * Math.cos(ts * TAU * 5), 6));
+  // head and muzzle
+  const hd = c.head; put(edome(x, y, hd.x, hd.y, hd.rx, hd.ry, hd.top - 0.06) + 0.06, P_HEAD, 0.5);
+  const mz = c.muz; put(dome((x - mz.x) ** 2 + (y - mz.y) ** 2, mz.r, mz.top), P_MUZ, 0.55);
+  // ears: a little pyramid each, standing up; the inside of the near one darker
+  for (const e of c.ears) {
+    const rx = x - e.bx, ry = y - e.by, u = (rx * e.dx + ry * e.dy) / e.len, l = Math.abs(-rx * e.dy + ry * e.dx);
+    const half = e.hb * (1 - u);
+    if (u > -0.2 && u < 1 && l < half) put(e.top + 0.06 * u - 0.1 * (l / (half + 1e-3)), P_EAR, !e.far && l < half * 0.45 && u < 0.7 ? 0.34 : e.far ? 0.44 : 0.5);
+  }
+  // asleep, the eye is a short dark slit, curved like a smile
+  if (p === P_HEAD && c.wake < 0.6) for (const ey of c.eyes) {
+    const along = x - ey.x, across = y - ey.y;
+    if (Math.abs(along) < 0.06 && Math.abs(across - 0.018 * (1 - (along / 0.06) ** 2)) < 0.016) a = 0.2;
+  }
+  HIT.h = h; HIT.a = a; HIT.p = p; HIT.b = x;
+  return h > 0;
+}
+
+/* ---------- the cats: they sleep. Breathing, an ear now and then, the tail tip; a cat may lift its
+   head for a moment and lie down again. A tap wakes the nearest: it lifts its head, turns toward you,
+   opens its eyes, and after a while goes back to sleep. ---------- */
+let W = 0, H = 0, U = 80;
+let cats = [], motes = [];
+function makeCat(k, n) {
+  return {
+    k, x: W * (k + 0.5) / n + rnd(-0.05, 0.05) * W / n, y: H * 0.5, th: 0, flip: (k + (Math.random() < 0.5 ? 0 : 1)) % 2 ? -1 : 1, U,
+    breath: rnd(0, TAU), bRate: TAU / rnd(3.2, 4.2), tailPh: rnd(0, TAU), flick: 0, flickT: rnd(4, 12),
+    twL: 0, twR: 0, earT: rnd(2, 8), wake: 0, wakeT: 0, lookTurn: 0, stirT: rnd(14, 30), blinkT: -1,
+  };
+}
+function seed() {
+  const n = clamp(Math.round(W / (H * 2.2)), 1, 4);
+  cats = Array.from({length: n}, (_, k) => makeCat(k, n));
+}
+function stepCat(c, dt, T) {
+  c.breath += c.bRate * dt * (1 + 0.6 * c.wake);
+  c.tailPh += dt * 0.7;
+  c.flickT -= dt;
+  if (c.flickT < 0) { c.flick = 1; c.flickT = rnd(5, 14); }
+  c.flick = Math.max(0, c.flick - dt * 1.6);
+  c.earT -= dt;
+  if (c.earT < 0) { if (Math.random() < 0.5) c.twL = 1; else c.twR = 1; c.earT = rnd(3, 10); }
+  c.twL = Math.max(0, c.twL - dt * 4); c.twR = Math.max(0, c.twR - dt * 4);
+  // stirring in its sleep: the head comes up a little and goes down again, eyes shut
+  c.stirT -= dt;
+  if (c.stirT < 0 && c.wakeT <= 0) { c.wakeT = 1.8; c.wakeTo = 0.45; c.stirT = rnd(18, 40); }
+  c.wakeT -= dt;
+  const want = c.wakeT > 0 ? c.wakeTo : 0;
+  c.wake += (want - c.wake) * (1 - Math.exp(-dt * (want > c.wake ? 5 : 1.4)));
+  if (c.wake > 0.6 && c.wakeT > 0.4) { c.blinkT -= dt; if (c.blinkT < -2.6) c.blinkT = 0.15; }   // awake, now and then a slow blink
+}
+function step(dt, T) {
+  for (const c of cats) stepCat(c, dt, T);
+  for (const m of motes) {                                            // dust in the sun, drifting
+    m.y -= dt * m.v; m.x += dt * m.v * 0.4 * Math.sin(T * 0.3 + m.ph);
+    m.tw = 0.55 + 0.45 * Math.sin(T * m.f + m.ph);
+    if (m.y < -4) { m.y = H + 4; m.x = rnd(0, W); }
+  }
+}
+// screen → cat space
+function toCat(c, X, Y) {
+  const dx = X - c.x, dy = Y - c.y, cs = Math.cos(c.th), sn = Math.sin(c.th);
+  return [c.flip * (dx * cs + dy * sn) / c.U, (-dx * sn + dy * cs) / c.U];
+}
+function startle(X, Y) {
+  let best = null, bd = Infinity;
+  for (const c of cats) { const d = Math.hypot(X - c.x, Y - c.y) / c.U; if (d < bd) { bd = d; best = c; } }
+  if (!best || bd > 1.8) return;
+  best.wakeTo = 1; best.wakeT = rnd(3.5, 5); best.blinkT = -1;
+}
+
+/* ======================================================================================
+   One height grid per frame: every half cell is evaluated once. GI: 0 empty, 3+k cat k.
+   Light: afternoon sun from the upper left, a little rim of it round the edges.
+   ====================================================================================== */
+let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT, GB, GK;
+function alloc(n) {
+  GH = new Float32Array(n); GA = new Float32Array(n); GS = new Float32Array(n); GP = new Float32Array(n); GK = new Uint8Array(n);
+  GI = new Uint16Array(n); GT = new Uint8Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n); GB = new Float32Array(n);
+}
+function buildGrid(h) {
+  NX = Math.ceil(W / h) + 1; NY = Math.ceil(H / h) + 1;
+  const n = NX * NY;
+  if (!GH || GH.length < n) alloc(n);
+  GI.fill(0, 0, n); GT.fill(0, 0, n);
+  cats.forEach((c, k) => {
+    pose(c);
+    const R = c.U * 1.15;
+    const I0 = Math.max(0, Math.floor((c.x - R) / h)), I1 = Math.min(NX - 1, Math.ceil((c.x + R) / h));
+    const J0 = Math.max(0, Math.floor((c.y - R) / h)), J1 = Math.min(NY - 1, Math.ceil((c.y + R) / h));
+    for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
+      const [x, y] = toCat(c, I * h + h / 2, J * h + h / 2);
+      if (x < -0.95 || x > 1.05 || y < -0.75) continue;
+      if (!catAt(c, x, y)) continue;
+      const o = J * NX + I;
+      GH[o] = HIT.h * c.U; GA[o] = HIT.a; GK[o] = HIT.p; GB[o] = HIT.b * c.U; GS[o] = 0.04; GP[o] = 6; GI[o] = 3 + k; GD[o] = 1;
+    }
+  });
+  for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
+    const o = J * NX + I, id = GI[o];
+    if (!id) continue;
+    const g = k => GI[k] === id ? GH[k] : 0;
+    const hl = I > 0 ? g(o - 1) : 0, hr = I < NX - 1 ? g(o + 1) : 0, hu = J > 0 ? g(o - NX) : 0, hd = J < NY - 1 ? g(o + NX) : 0;
+    const gx = (hr - hl) / (2 * h) * 1.25, gy = (hd - hu) / (2 * h) * 1.25;
+    let nx = -gx, ny = -gy, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    const diff = Math.max(0, (nx * L.x + ny * L.y + nz * L.z + 0.12) / 1.12);   // fur scatters light: a slightly wrapped falloff
+    const sp = Math.pow(Math.max(0, nx * HV.x + ny * HV.y + nz * HV.z), GP[o]) * GS[o];
+    const rim = 0.18 * (1 - nz) * (1 - nz);
+    GV[o] = GA[o] * (0.14 + 0.1 * nz + 0.95 * diff) + sp + rim;
+    GX[o] = gx; GY[o] = gy;
+  }
+  // creases: where the fur dips between two parts (head on body, tail along it) the surface is lower
+  // than round about, and less light gets in. That dark seam is what tells head from body at this size.
+  const r = 3, cav = GC && GC.length >= n ? GC : (GC = new Float32Array(n));
+  for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
+    const o = J * NX + I, id = GI[o];
+    if (!id) continue;
+    let sum = 0, m = 0;
+    for (const [di, dj] of RING) {
+      const i2 = I + di * r, j2 = J + dj * r;
+      if (i2 < 0 || j2 < 0 || i2 >= NX || j2 >= NY) continue;
+      const k = j2 * NX + i2; if (GI[k] !== id) continue;
+      sum += GH[k]; m++;
+    }
+    cav[o] = m >= 4 ? clamp((sum / m - GH[o]) / (h * 2.2)) : 0;
+  }
+  for (let o = 0; o < n; o++) if (GI[o]) GV[o] *= 1 - 0.75 * cav[o];
+}
+const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].map(([a, b]) => [Math.round(a * 1.4), Math.round(b * 1.4)]);
+let GC = null;
+
+const DOTS = [[], [[.5, .5]], [[.5, .28], [.5, .72]], [[.5, .27], [.27, .73], [.73, .73]],
+  [[.3, .3], [.7, .3], [.3, .7], [.7, .7]], [[.27, .27], [.73, .27], [.5, .5], [.27, .73], [.73, .73]]];
+function dots(ctx, x, y, s, list, r) {
+  ctx.beginPath();
+  for (const [u, v] of list) { ctx.moveTo(x + u * s + r, y + v * s); ctx.arc(x + u * s, y + v * s, r, 0, TAU); }
+  ctx.fill();
+}
+// The quiet styles share 方块阴影's slate/white ramp instead of the plain ink.
+const SLATE_STYLES = new Set(['block', 'halftone', 'contour', 'braille', 'mosaic', 'star', 'engrave']);
+const BRAILLE = [0, 5, 2, 7, 1, 4, 3, 6].map(i => [(i & 1) ? 0.68 : 0.32, 0.14 + 0.24 * (i >> 1)]);   // a spread-out fill order
+const RAYS = [0, 4, 6, 8, 10, 12];                                       // · + ✱ ✳ ✷ ✹
+function drawNew(ctx, id, x, y, s, level, c) {
+  const t = c.ci < 0 ? 1 : (c.ci || 0) / NS, cx = x + s / 2, cy = y + s / 2;
+  if (c.bg) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(0.7, s * 0.07), 0, TAU); ctx.fill(); return; }   // a speck
+  const tt = c.edge ? t * 0.45 : t, bay = c.bay === undefined ? 0.5 : c.bay;   // the outline stays light
+  if (id === 'star') {
+    // more spokes, then heavier ones
+    const n = RAYS[Math.max(0, Math.min(5, Math.floor(tt * 5.99 + bay - 0.5)))], r = s * 0.46;
+    ctx.beginPath(); ctx.arc(cx, cy, Math.max(0.7, s * (0.08 + 0.07 * tt)), 0, TAU); ctx.fill();
+    if (n) {
+      ctx.lineWidth = Math.max(0.6, s * (0.07 + 0.09 * tt)); ctx.lineCap = 'round'; ctx.beginPath();
+      for (let k = 0; k < n; k++) { const a = -Math.PI / 2 + k * TAU / n; ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+      ctx.stroke();
+    }
+  } else {                                                               // 随形线, one cell of it (the eyes)
+    ctx.fillRect(x + s * 0.1, cy - s * 0.18, s * 0.8, s * 0.36);
+  }
+}
+function draw(ctx, id, x, y, s, level, c) {
+  if (id === 'star' || id === 'engrave') return drawNew(ctx, id, x, y, s, level, c);
+  const t = c.ci < 0 ? 1 : (c.ci || 0) / NS;                              // shade 0..1 for the quiet styles
+  if (id === 'halftone') {
+    // newspaper / screen print: one round dot per cell, the darker the bigger
+    const r = c.bg ? s * 0.07 : s * 0.5 * Math.sqrt(0.05 + 0.95 * (c.edge ? t * 0.5 : t));
+    ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, r, 0, TAU); ctx.fill();
+    return;
+  }
+  if (id === 'braille') {
+    // a 2×4 braille cell; the darker, the more of its eight dots
+    const n = c.bg ? 1 : c.edge ? 2 : Math.max(2, level), r = s * (c.bg ? 0.07 : 0.105);
+    ctx.beginPath();
+    for (let k = 0; k < n; k++) { const [u, v] = BRAILLE[k]; ctx.moveTo(x + u * s + r, y + v * s); ctx.arc(x + u * s, y + v * s, r, 0, TAU); }
+    ctx.fill();
+    return;
+  }
+  if (id === 'mosaic') {
+    // glazed tiles: a rounded square with a grout line around it, one flat tone each (six tones)
+    if (c.bg) return;
+    const g = s * (c.edge ? 0.22 : 0.08), r = s * 0.2;
+    if (!c.edge && c.ci >= 0) ctx.fillStyle = SLATE[Math.round(Math.round(t * 5) / 5 * NS)];
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x + g, y + g, s - 2 * g, s - 2 * g, r); else ctx.rect(x + g, y + g, s - 2 * g, s - 2 * g);
+    ctx.fill();
+    return;
+  }
+  if (id === 'block') {
+    // A tall bar, like a block glyph in a terminal cell: a gap either side and a hairline above and
+    // below, so a body reads as columns. ░ ▒ ▓ are fine 1-pixel dither patterns (tiled in screen
+    // space, so they run on from cell to cell), █ is solid; the colour comes from the slate ramp. Cells
+    // the outline cuts through take the lightest ░.
+    const lv = c.bg ? 0 : c.edge ? 1 : level;
+    if (c.bg) { ctx.fillRect(x + s * 0.28, y + s * 0.5, s * 0.44, Math.max(0.8, s * 0.1)); return; }   // a short dash of open water
+    const bx = x + s * 0.14, by = y + s * 0.04, bw = s * 0.72, bh = s * 0.92;
+    if (lv >= 4) { ctx.fillRect(bx, by, bw, bh); return; }
+    const prev = ctx.fillStyle;
+    ctx.fillStyle = blockPattern(lv, c.ci);
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = prev;
+    return;
+  }
+  dots(ctx, x, y, s, DOTS[level], Math.max(0.9, s * 0.12));               // 点数密度
+}
+
+/* ---------- colour: one ink, brightness as opacity, so it sits on any theme ---------- */
+function parseRGB(css) {
+  const m = String(css || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?/i);
+  if (m) return {rgb: [+m[1], +m[2], +m[3]].map(Math.round), a: m[4] === undefined ? 1 : parseFloat(m[4]) / (m[4].endsWith('%') ? 100 : 1)};
+  const h = String(css || '').trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (h) { const x = h[1].length === 3 ? h[1].replace(/./g, c => c + c) : h[1]; return {rgb: [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16)), a: 1}; }
+  return null;
+}
+const NA = 48;
+let INK = [], paperInk = false;
+function palette() {
+  let ink = darkQ.matches || DARK_PLATE ? [232, 229, 222] : [40, 40, 40];
+  if (themeOverride) ink = themeOverride;
+  paperInk = (0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2]) / 255 < 0.5;
+  const c = ink.join(',');
+  INK = Array.from({length: NA + 1}, (_, k) => `rgba(${c},${(k / NA).toFixed(3)})`);
+  slatePalette();
+}
+const inkA = a => INK[Math.round(clamp(a) * NA)];
+
+// 方块阴影 colours, their own ramp instead of the plain ink. By day a quiet, melancholy grey: barely
+// any colour, a breath of cool, from mist (faint) to a deep smoky grey (strong). By night white: from a
+// soft grey-white to pure white, the brightest highlights pure white.
+const NS = 32, ENG_BEND = 0.3;
+let SLATE = [], SLATE_HI = '', patterns = new Map();
+function slatePalette() {
+  SLATE = Array.from({length: NS + 1}, (_, k) => {
+    const t = k / NS;
+    return paperInk ? `hsl(222,${(4 + 3 * t).toFixed(1)}%,${(86 - 54 * t).toFixed(1)}%)`
+                    : `hsl(0,0%,${(64 + 36 * t).toFixed(1)}%)`;
+  });
+  SLATE_HI = paperInk ? 'hsl(222,5%,91%)' : '#ffffff';
+  patterns = new Map();
+}
+// one 2×2-pixel tile per shade and colour, made on first use
+function blockPattern(lv, ci) {
+  const key = lv * 100 + ci;
+  let p = patterns.get(key);
+  if (!p) {
+    const t = document.createElement('canvas'); t.width = t.height = 2;
+    const g = t.getContext('2d'); g.fillStyle = ci < 0 ? SLATE_HI : SLATE[ci];
+    const on = lv === 1 ? [[0, 0]] : lv === 2 ? [[0, 0], [1, 1]] : [[0, 0], [1, 0], [0, 1]];   // ░ ▒ ▓
+    for (const [u, v] of on) g.fillRect(u, v, 1, 1);
+    p = ctx.createPattern(t, 'repeat');
+    patterns.set(key, p);
+  }
+  return p;
+}
+function setTheme(t) {
+  const ink = t && parseRGB(t.ink);
+  themeOverride = ink ? ink.rgb : null;
+  palette(); render();
+}
+
+/* ---------- frame ---------- */
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const LO = 0.05, HI = 0.66;
+let cell = 7, simT = 0;
+function layout() {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  const W0 = W, H0 = H;
+  W = innerWidth; H = innerHeight;
+  if (!W || !H) return;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cell = Math.round(clamp(Math.min(H, W * 0.5) / 36, 4, 6) * STYLES[styleIdx].k);
+  // big enough to keep its detail: from the ear tips to the floor it fills most of the height
+  const n = clamp(Math.round(W / (H * 2.2)), 1, 4);
+  U = Math.min(H * 0.6, W / n * 0.34, 170);
+  if (!cats.length || !W0 || n !== cats.length) seed();
+  else if (W !== W0) cats.forEach(c => { c.x = c.x * W / W0; });
+  cats.forEach(c => { c.U = U; c.y = H * 0.5 + 0.02 * U; });     // ear tips to floor, centred
+  motes = Array.from({length: Math.round(W * H / 2600)}, () => ({x: rnd(0, W), y: rnd(0, H), v: rnd(2, 6), f: rnd(0.5, 1.6), ph: rnd(0, TAU), tw: 1}));
+}
+
+// cat space → screen
+function fromCat(c, x, y) {
+  const cs = Math.cos(c.th), sn = Math.sin(c.th), xf = x * c.flip;
+  return [c.x + (xf * cs - y * sn) * c.U, c.y + (xf * sn + y * cs) * c.U];
+}
+
+function render() {
+  if (!W || !H) return;
+  const st = STYLES[styleIdx], s = cell, h = s / 2;
+  buildGrid(h);
+  const cols = Math.ceil(W / s), rows = Math.ceil(H / s);
+  ctx.clearRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+  if (st.id === 'block' && paperOn) {                                    // faint graph paper, one square per cell
+    ctx.fillStyle = inkA(0.045);
+    const lw = 1 / Math.min(2, devicePixelRatio || 1);
+    for (let i = 1; i < cols; i++) ctx.fillRect(i * s, 0, lw, H);
+    for (let j = 1; j < rows; j++) ctx.fillRect(0, j * s, W, lw);
+  }
+  const specks = new Map();
+  if (paperOn) for (const m of motes) specks.set(Math.floor(m.y / s) * cols + Math.floor(m.x / s), m.tw);
+  const sub = [0, 0, 0, 0];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x0 = i * s, y0 = j * s;
+    let n = 0, v = 0, gx = 0, gy = 0, dim = 0;
+    for (let k = 0; k < 4; k++) {
+      const I = 2 * i + (k & 1), J = 2 * j + (k >> 1);
+      if (I >= NX || J >= NY) { sub[k] = 0; continue; }
+      const o = J * NX + I;
+      if (GI[o]) { n++; v += GV[o]; gx += GX[o]; gy += GY[o]; dim += GD[o]; sub[k] = GV[o]; } else sub[k] = 0;
+    }
+    let c, a, level;
+    if (n >= 2) {
+      v /= n; gx /= n; gy /= n; dim /= n;
+      c = {v, gx, gy, ny: -gy / Math.hypot(gx, gy, 1), sub, bg: false, edge: n < 4};
+      let t = clamp((v - LO) / (HI - LO));
+      if (paperInk) t = 0.12 + 0.88 * (1 - t);                          // dark ink on a light page: shade like graphite
+      a = dim * (0.3 + 0.7 * Math.pow(t, 0.8));
+      c.ci = v > 0.74 ? -1 : Math.round(t * NS);
+      c.dim = dim; c.bay = BAYER[(j & 3) * 4 + (i & 3)];
+      level = Math.max(1, Math.min(st.n - 1, Math.floor(t * (st.n - 1) + BAYER[(j & 3) * 4 + (i & 3)])));
+    } else {
+      // dust turning in the sunlight
+      if (!paperOn) continue;
+      const tw = specks.get(j * cols + i);
+      if (tw === undefined) continue;
+      a = 0.3 * tw;
+      c = {v: 0.4 * tw, gx: 0, gy: 0, ny: 0, sub: [1, 1, 1, 1], bg: true, ci: Math.round(NS * 0.3), dim: 1};
+      level = 1;
+    }
+    if (!(a >= 0.02)) continue;
+    if ((st.id === 'contour' || st.id === 'engrave') && !c.bg) continue;  // drawn as lines below
+    if (SLATE_STYLES.has(st.id)) {
+      ctx.fillStyle = ctx.strokeStyle = c.ci < 0 ? SLATE_HI : SLATE[c.ci];
+      ctx.globalAlpha = c.bg ? clamp(a * 2.2, 0.15, 0.7) : 0.5 + 0.5 * c.dim;
+    } else ctx.fillStyle = ctx.strokeStyle = inkA(a);
+    draw(ctx, st.id, x0, y0, s, level, c);
+  }
+  ctx.globalAlpha = 1;
+  if (st.id === 'contour') contours(h);
+  if (st.id === 'engrave') engrave(h);
+  // open eyes: the one colour in the picture, amber, one character cell each in the same glyph as the
+  // fur around it, so they move with the head; shut again for a slow blink
+  ctx.fillStyle = ctx.strokeStyle = paperInk ? '#a8701a' : '#e0a83c';
+  const id = st.id === 'contour' || st.id === 'engrave' ? 'block' : st.id, lvTop = st.id === 'engrave' ? 4 : st.n - 1;
+  cats.forEach((c, k) => {
+    if (c.wake < 0.6 || c.blinkT > 0 || !c.eyes) return;
+    const seen = new Set();
+    for (const e of c.eyes) {
+      const [X, Y] = fromCat(c, e.x, e.y);
+      const i = Math.floor(X / s), j = Math.floor(Y / s), key = j * cols + i;
+      if (i < 0 || j < 0 || i >= cols || j >= rows || seen.has(key)) continue;
+      seen.add(key);
+      ctx.clearRect(i * s, j * s, s, s);
+      draw(ctx, id, i * s, j * s, s, lvTop, {v: 1, gx: 0, gy: 0, ny: 0, sub: [1, 1, 1, 1], bg: false, edge: false, ci: -1, dim: 1});
+    }
+  });
+}
+
+// 等高线: lines of equal height over the cat's back, like a relief map, run with marching squares on
+// the half-cell grid. Where a square leaves the animal, the missing corners sit just below its lowest
+// point, so the outermost line traces the outline. Lines are bucketed by shade and stroked together.
+function contours(h) {
+  const D = Math.max(1.6, U * 0.011), NB = 8, buckets = Array.from({length: NB + 1}, () => []);
+  const hv = [0, 0, 0, 0], cx = [0, 1, 1, 0], cy = [0, 0, 1, 1];
+  const cross = (a, b, iso) => (iso - a) / (b - a);
+  for (let J = 0; J < NY - 1; J++) for (let I = 0; I < NX - 1; I++) {
+    const o = J * NX + I, q = [o, o + 1, o + NX + 1, o + NX];
+    let id = 0; for (const k of q) if (GI[k] > id) id = GI[k];
+    if (!id) continue;
+    let lo = Infinity, v = 0, m = 0;
+    for (const k of q) if (GI[k] === id) { lo = Math.min(lo, GH[k]); v += GV[k]; m++; }
+    for (let k = 0; k < 4; k++) hv[k] = GI[q[k]] === id ? GH[q[k]] : lo - D * 0.6;
+    let t = clamp((v / m - LO) / (HI - LO)); if (paperInk) t = 0.12 + 0.88 * (1 - t);
+    const seg = buckets[Math.round(t * NB)];
+    const x0 = I * h + h / 2, y0 = J * h + h / 2;
+    const mn = Math.min(...hv), mx = Math.max(...hv);
+    for (let k = Math.ceil(mn / D - 0.2); k * D + 0.2 * D <= mx; k++) {
+      const iso = k * D + 0.2 * D, pts = [];
+      for (let e = 0; e < 4; e++) {                                         // edges tl-tr, tr-br, br-bl, bl-tl
+        const a = hv[e], b = hv[(e + 1) & 3];
+        if ((a < iso) !== (b < iso)) {
+          const f = cross(a, b, iso), e2 = (e + 1) & 3;
+          pts.push(x0 + (cx[e] + (cx[e2] - cx[e]) * f) * h, y0 + (cy[e] + (cy[e2] - cy[e]) * f) * h);
+        }
+      }
+      if (pts.length >= 4) seg.push(pts[0], pts[1], pts[2], pts[3]);
+      if (pts.length === 8) seg.push(pts[4], pts[5], pts[6], pts[7]);
+    }
+  }
+  ctx.lineWidth = Math.max(0.7, cell * 0.13); ctx.lineCap = 'round';
+  buckets.forEach((seg, b) => {
+    if (!seg.length) return;
+    ctx.strokeStyle = SLATE[Math.round(Math.max(0.25, b / NB) * NS)];
+    ctx.beginPath();
+    for (let k = 0; k < seg.length; k += 4) { ctx.moveTo(seg[k], seg[k + 1]); ctx.lineTo(seg[k + 2], seg[k + 3]); }
+    ctx.stroke();
+  });
+}
+
+// 随形线: lines across each body that ride over its back (the height bends them where it rises), their
+// width swelling with the light, like an engraver's line. GB is a coordinate along the body, so the lines
+// move with it. The height term is kept small, so a steep edge does not fold a line into a loop.
+function engrave(h) {
+  const D = Math.max(5, cell * 1.25), NB = 8, buckets = Array.from({length: NB + 1}, () => []), outline = [];
+  const cx = [0, 1, 1, 0], cy = [0, 0, 1, 1], fv = [0, 0, 0, 0];
+  for (let J = 0; J < NY - 1; J++) for (let I = 0; I < NX - 1; I++) {
+    const o = J * NX + I, q = [o, o + 1, o + NX + 1, o + NX];
+    let id = 0; for (const k of q) if (GI[k] > id) id = GI[k];
+    if (!id) continue;
+    const x0 = I * h + h / 2, y0 = J * h + h / 2;
+    let m = 0, v = 0;
+    for (const k of q) if (GI[k] === id) { m++; v += GV[k]; }
+    if (m < 4) {                                                        // the outline, by inside / outside
+      const pts = [];
+      for (let e = 0; e < 4; e++) {
+        const e2 = (e + 1) & 3;
+        if ((GI[q[e]] === id) !== (GI[q[e2]] === id)) pts.push(x0 + (cx[e] + cx[e2]) / 2 * h, y0 + (cy[e] + cy[e2]) / 2 * h);
+      }
+      if (pts.length >= 4) outline.push(pts[0], pts[1], pts[2], pts[3]);
+      continue;
+    }
+    let t = clamp((v / m - LO) / (HI - LO)); if (paperInk) t = 0.12 + 0.88 * (1 - t);
+    const seg = buckets[Math.round(t * NB)];
+    for (let k = 0; k < 4; k++) fv[k] = (GB[q[k]] + ENG_BEND * GH[q[k]]) / D;
+    const mn = Math.min(...fv), mx = Math.max(...fv);
+    for (let k = Math.ceil(mn); k <= mx; k++) {
+      const pts = [];
+      for (let e = 0; e < 4; e++) {
+        const a = fv[e], b = fv[(e + 1) & 3], e2 = (e + 1) & 3;
+        if ((a < k) !== (b < k)) { const f = (k - a) / (b - a); pts.push(x0 + (cx[e] + (cx[e2] - cx[e]) * f) * h, y0 + (cy[e] + (cy[e2] - cy[e]) * f) * h); }
+      }
+      if (pts.length >= 4) seg.push(pts[0], pts[1], pts[2], pts[3]);
+      if (pts.length === 8) seg.push(pts[4], pts[5], pts[6], pts[7]);
+    }
+  }
+  ctx.lineCap = 'round';
+  buckets.forEach((seg, b) => {
+    if (!seg.length) return;
+    const t = b / NB;
+    ctx.lineWidth = Math.max(0.6, D * (0.07 + 0.4 * t));
+    ctx.strokeStyle = SLATE[Math.round((0.35 + 0.65 * t) * NS)];
+    ctx.beginPath();
+    for (let k = 0; k < seg.length; k += 4) { ctx.moveTo(seg[k], seg[k + 1]); ctx.lineTo(seg[k + 2], seg[k + 3]); }
+    ctx.stroke();
+  });
+  ctx.lineWidth = Math.max(0.6, cell * 0.08); ctx.strokeStyle = SLATE[Math.round(NS * 0.3)];
+  ctx.beginPath();
+  for (let k = 0; k < outline.length; k += 4) { ctx.moveTo(outline[k], outline[k + 1]); ctx.lineTo(outline[k + 2], outline[k + 3]); }
+  ctx.stroke();
+}
+
+let raf = 0, lastT = 0, acc = 0;
+const STEP = 1 / 30;
+function frame(ms) {
+  raf = requestAnimationFrame(frame);
+  const t = ms / 1000;
+  if (lastT && t - lastT < 1 / 31) return;                              // about 30 frames a second is plenty for glyphs
+  acc += Math.min(0.1, lastT ? t - lastT : 0);
+  lastT = t;
+  let k = 0;
+  while (acc >= STEP && k++ < 4) { step(STEP, simT); simT += STEP; acc -= STEP; }
+  if (acc > STEP) acc = 0;
+  render();
+}
+function start() {
+  cancelAnimationFrame(raf);
+  lastT = 0; acc = 0;
+  if (reduce.matches || document.hidden || hostPaused) { render(); return; }
+  raf = requestAnimationFrame(frame);
+}
+function settle() {                                                     // a still picture: let a moment pass first
+  for (let i = 0; i < 90; i++) { step(STEP, simT); simT += STEP; }
+  render();
+}
+
+
+/* ---------- interaction ---------- */
+cv.addEventListener('pointerdown', e => { startle(e.clientX, e.clientY); if (reduce.matches || hostPaused) settle(); });
+const sw = document.getElementById('sw');
+function setStyle(i) {
+  styleIdx = ((i % STYLES.length) + STYLES.length) % STYLES.length;
+  sw.textContent = '字符：' + STYLES[styleIdx].name;
+  if (!EMBED) try { localStorage.setItem('ascii-cats-style', String(styleIdx)); } catch (e) {}
+  layout(); render();
+}
+function setPaper(on) { paperOn = on; render(); }
+sw.addEventListener('click', () => setStyle(styleIdx + 1));
+addEventListener('keydown', e => {
+  if (EMBED || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = +e.key; if (k >= 1 && k <= STYLES.length) setStyle(k - 1);
+  else if (e.key === 'g' || e.key === 'G') setPaper(!paperOn);
+  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); startle(cats[0] ? cats[0].x : W / 2, cats[0] ? cats[0].y : H / 2); }
+});
+addEventListener('resize', () => { layout(); render(); });
+document.addEventListener('visibilitychange', start);
+reduce.addEventListener?.('change', start);
+darkQ.addEventListener?.('change', () => { palette(); render(); });
+
+// For a host page: colours, style, the dust switch, and pausing while scrolled out of sight.
+window.asciiCats = {
+  styles: STYLES.map(s => s.name),
+  setTheme,
+  setStyle: i => { if (i !== styleIdx) setStyle(i); },
+  setPaper: on => { if (on !== paperOn) setPaper(on); },
+  setPaused: p => { if (p !== hostPaused) { hostPaused = p; start(); } },
+};
+
+palette();
+sw.textContent = '字符：' + STYLES[styleIdx].name;
+layout();
+settle();
+start();
+}
+</script>
+</body>
+</html>

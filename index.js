@@ -1,6 +1,6 @@
 // 第五象限 for SillyTavern: a banner above the prose of each chat message.
 // Each scene runs in an iframe: ocean.html (whale, hammerhead, manta and small fish schools, from
-// Vuoto/lit-glyphs; or mantas only) and bats.html. This file places the banners, keeps them in step
+// Vuoto/lit-glyphs; or mantas only), bats.html and cats.html. This file places the banners, keeps them in step
 // with the SillyTavern theme, and adds a settings drawer under Extensions.
 // Only banners near the screen hold a live scene, so a long chat stays light.
 // Rendering after stackedlol/ascii-sharks (MIT, (c) 2026 drewdi); see THIRD_PARTY_NOTICES.md.
@@ -9,7 +9,7 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.20.0';
+const BUILD = '1.21.0';
 // The ocean and manta styles, in ocean.html's order (index = position).
 const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '放射', '随形线'];   // new ones go at the end, so saved choices keep their place
 const SCENES = {
@@ -22,8 +22,11 @@ const SCENES = {
   bats: { file: 'bats.html', title: '倒挂的蝙蝠', key: 'batStyle', paper: '星星',
     styles: OCEAN_STYLES,
     note: '几只蝙蝠倒挂在树枝上，裹着翅膀，轻轻摇晃，偶尔眨眼、转头，也会自己飞出去绕一圈再回来。点一下，离得最近的那只会惊飞。' },
+  cats: { file: 'cats.html', title: '睡觉的猫', key: 'catStyle', paper: '阳光里的浮尘',
+    styles: OCEAN_STYLES,
+    note: '一只猫趴着睡觉，头搁在前爪上，尾巴绕在身前。慢慢呼吸，耳朵偶尔抖一下，尾巴尖轻轻晃。点一下，它会抬起头，睁开琥珀色的眼睛看你。' },
 };
-const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, oceanStyle: 0, mantaStyle: 0, batStyle: 0, paper: true };
+const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, oceanStyle: 0, mantaStyle: 0, batStyle: 0, catStyle: 0, paper: true };
 
 const st = () => SillyTavern.getContext();
 
@@ -91,7 +94,7 @@ function themeColors() {
 }
 
 const banners = () => document.querySelectorAll('#chat .ascii-birds-banner');
-const apiOf = frame => { try { const w = frame?.contentWindow; return w?.asciiOcean || w?.asciiBats || null; } catch { return null; } };
+const apiOf = frame => { try { const w = frame?.contentWindow; return w?.asciiOcean || w?.asciiBats || w?.asciiCats || null; } catch { return null; } };
 const eachApi = fn => { for (const b of banners()) { const a = apiOf(b._frame); if (a) fn(a, b); } };
 
 function pushColors(force) {
@@ -272,6 +275,7 @@ function settingsHtml() {
           <option value="ocean">字符海洋（鲸、锤头鲨、魔鬼鱼、鱼群）</option>
           <option value="mantas">魔鬼鱼群</option>
           <option value="bats">倒挂的蝙蝠</option>
+          <option value="cats">睡觉的猫</option>
         </select>
         <label for="ascii_birds_where">位置</label>
         <select id="ascii_birds_where" class="text_pole">
