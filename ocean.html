@@ -1023,7 +1023,7 @@ function constellation(h, T, ents) {
                 t: clamp((GV[e.o] - LO) / (HI - LO)), dim: GD[e.o], a: e.a, b: e.b, key: e.key, th: en.th});
   }
   // the outline: the covered samples blurred 3×3 and traced a little outside the edge (ISO under ½), so a
-  // thin fin or a small far manta still gets one; faint and dotted
+  // thin fin or a small far manta still gets one; dotted, a little stronger than the lines between stars
   const ISO = 0.3;
   if (STAR_MASK.length < N) { STAR_MASK = new Uint8Array(N); STAR_OB = new Float32Array(N); }
   for (let o = 0; o < N; o++) STAR_MASK[o] = GI[o] ? 1 : 0;
@@ -1046,7 +1046,7 @@ function constellation(h, T, ents) {
     if (pts.length >= 4) { ctx.moveTo(pts[0], pts[1]); ctx.lineTo(pts[2], pts[3]); }
     if (pts.length === 8) { ctx.moveTo(pts[4], pts[5]); ctx.lineTo(pts[6], pts[7]); }
   }
-  ctx.strokeStyle = starInk(0.24); ctx.lineWidth = Math.max(0.7, s * 0.08); ctx.lineCap = 'round';
+  ctx.strokeStyle = starInk(0.46); ctx.lineWidth = Math.max(0.7, s * 0.08); ctx.lineCap = 'round';
   ctx.setLineDash([Math.max(0.6, s * 0.08), s * 0.45]); ctx.stroke(); ctx.setLineDash([]);
   // which stars are there: more where it is lit, remembered from the last frame
   const F = ++STAR_FRAME, stars = [], byKey = new Map();
@@ -1090,7 +1090,7 @@ function constellation(h, T, ents) {
   lines.forEach((seg, k) => {
     if (!seg.length) return;
     const t = k / NB;
-    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.05 * t)); ctx.strokeStyle = starInk(0.12 + 0.38 * t);
+    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.03 * t)); ctx.strokeStyle = starInk(0.1 + 0.16 * t);
     ctx.beginPath();
     for (let q = 0; q < seg.length; q += 4) { ctx.moveTo(seg[q], seg[q + 1]); ctx.lineTo(seg[q + 2], seg[q + 3]); }
     ctx.stroke();
