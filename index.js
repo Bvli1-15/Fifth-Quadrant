@@ -1,6 +1,6 @@
-// 字符鸟群 · 字符海洋 for SillyTavern: a banner above the prose of each chat message.
-// Each scene runs in an iframe: birds.html (the flock), ocean.html (whale, hammerhead, manta and small
-// fish schools, from Vuoto/lit-glyphs; or mantas only), bats.html and jellies.html. This file places the banners, keeps them in step
+// 第五象限 for SillyTavern: a banner above the prose of each chat message.
+// Each scene runs in an iframe: ocean.html (whale, hammerhead, manta and small fish schools, from
+// Vuoto/lit-glyphs; or mantas only) and bats.html. This file places the banners, keeps them in step
 // with the SillyTavern theme, and adds a settings drawer under Extensions.
 // Only banners near the screen hold a live scene, so a long chat stays light.
 // Rendering after stackedlol/ascii-sharks (MIT, (c) 2026 drewdi); see THIRD_PARTY_NOTICES.md.
@@ -9,7 +9,7 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.19.1';
+const BUILD = '1.20.0';
 // The ocean and manta styles, in ocean.html's order (index = position).
 const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '放射', '随形线'];   // new ones go at the end, so saved choices keep their place
 const SCENES = {
@@ -22,14 +22,8 @@ const SCENES = {
   bats: { file: 'bats.html', title: '倒挂的蝙蝠', key: 'batStyle', paper: '星星',
     styles: OCEAN_STYLES,
     note: '几只蝙蝠倒挂在树枝上，裹着翅膀，轻轻摇晃，偶尔眨眼、转头，也会自己飞出去绕一圈再回来。点一下，离得最近的那只会惊飞。' },
-  jellies: { file: 'jellies.html', title: '水母群', key: 'jellyStyle', paper: '海雪',
-    styles: OCEAN_STYLES,
-    note: '几只水母顺着水流慢慢漂，近的大而清楚，远的小而淡。各自一张一合地往上游，须子拖在后面。点一下，附近的水母会猛地一缩。' },
-  birds: { file: 'birds.html', title: '字符鸟群', key: 'style', paper: '方格纸和远处的小鸟',
-    styles: ['ASCII', 'V 字', '点阵', '方块', '网点', '线刻', '打字机', '气流图', '留白', '水墨', '混搭'],
-    note: '鸟的颜色取主题文字色，主题随手机切换日夜间时会跟着变。点一下鸟群会惊飞。' },
 };
-const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, style: 2, oceanStyle: 0, mantaStyle: 0, batStyle: 0, jellyStyle: 0, paper: true };
+const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, oceanStyle: 0, mantaStyle: 0, batStyle: 0, paper: true };
 
 const st = () => SillyTavern.getContext();
 
@@ -38,7 +32,7 @@ function settings() {
   all[MODULE] = Object.assign({}, DEFAULTS, all[MODULE] || {});
   // Options that no longer exist fall back to the defaults.
   if (!['all', 'ai'].includes(all[MODULE].where)) all[MODULE].where = 'all';
-  if (!SCENES[all[MODULE].scene]) all[MODULE].scene = 'ocean';
+  if (!SCENES[all[MODULE].scene]) all[MODULE].scene = 'ocean';          // 1.20: 鸟群 and 水母群 were taken out; a saved choice of either becomes the ocean
   // 1.13: the ocean styles were cut to those with a real range of light and dark, and renumbered. Saved
   // choices move to the same style in the new list; a dropped style becomes 方块阴影 (0). Before 1.11.1
   // the default was 四分块, so a 0 saved then means "never chose" and also becomes 方块阴影.
@@ -73,7 +67,7 @@ let lastColors = '';
 
 // The ink is the colour the message text is actually drawn in. Some themes switch day and night by
 // recolouring the text directly (a prefers-color-scheme rule) and leave --SmartThemeBodyColor alone, so
-// the variable is only the fallback. The paper (what far birds fade toward) is the chat tint behind the
+// the variable is only the fallback. The paper is the chat tint behind the
 // messages; when it no longer fits the ink (both light or both dark), it is dropped and the scene
 // decides light or dark from the ink alone.
 const rgbOf = css => {
@@ -97,7 +91,7 @@ function themeColors() {
 }
 
 const banners = () => document.querySelectorAll('#chat .ascii-birds-banner');
-const apiOf = frame => { try { const w = frame?.contentWindow; return w?.asciiOcean || w?.asciiBats || w?.asciiJellies || w?.asciiBirds || null; } catch { return null; } };
+const apiOf = frame => { try { const w = frame?.contentWindow; return w?.asciiOcean || w?.asciiBats || null; } catch { return null; } };
 const eachApi = fn => { for (const b of banners()) { const a = apiOf(b._frame); if (a) fn(a, b); } };
 
 function pushColors(force) {
@@ -278,8 +272,6 @@ function settingsHtml() {
           <option value="ocean">字符海洋（鲸、锤头鲨、魔鬼鱼、鱼群）</option>
           <option value="mantas">魔鬼鱼群</option>
           <option value="bats">倒挂的蝙蝠</option>
-          <option value="jellies">水母群</option>
-          <option value="birds">字符鸟群</option>
         </select>
         <label for="ascii_birds_where">位置</label>
         <select id="ascii_birds_where" class="text_pole">

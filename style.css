@@ -1,4 +1,4 @@
-/* 字符鸟群: a banner above chat messages. Background, border and blur come from the theme. */
+/* 第五象限: a banner above chat messages. Background, border and blur come from the theme. */
 .ascii-birds-banner {
   position: relative;
   box-sizing: border-box;
@@ -8,7 +8,7 @@
   margin: 6px 0 10px;
   overflow: hidden;
   flex-shrink: 0;
-  /* Clear, with edges that fade out, so grid and birds melt into the page. */
+  /* Clear, with edges that fade out, so the scene melts into the page. */
   background: transparent;
   border: 0;
   -webkit-mask-image:
