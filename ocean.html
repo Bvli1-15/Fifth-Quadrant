@@ -40,6 +40,7 @@ const STYLES = [
   {id: 'dots', name: '点数密度', k: 1.1, n: 6},
   {id: 'star', name: '放射', k: 1.3, n: 7},
   {id: 'engrave', name: '随形线', k: 1.0, n: 5},
+  {id: 'stars', name: '星座', k: 1.0, n: 5},
 ];
 const BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v => (v + 0.5) / 16);
 const TAU = Math.PI * 2;
@@ -697,10 +698,10 @@ function splash(x, y, T) {
    Light and glyphs: every half cell gets a height from whichever animal is on top; the
    normal comes from neighbouring heights of the same animal; brightness picks the glyph.
    ====================================================================================== */
-let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT, GB;
+let NX = 0, NY = 0, GH, GA, GS, GP, GI, GD, GV, GX, GY, GT, GB, GW;
 function alloc(n) {
   GH = new Float32Array(n); GA = new Float32Array(n); GS = new Float32Array(n); GP = new Float32Array(n);
-  GI = new Uint16Array(n); GT = new Uint8Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n); GB = new Float32Array(n);
+  GI = new Uint16Array(n); GT = new Uint8Array(n); GD = new Float32Array(n); GV = new Float32Array(n); GX = new Float32Array(n); GY = new Float32Array(n); GB = new Float32Array(n); GW = new Float32Array(n);
 }
 function caustic(X, Y, T) {
   const a = Math.sin(X * 0.035 + T * 0.8 + Math.sin(Y * 0.027 + T * 0.45) * 2.2);
@@ -721,7 +722,7 @@ function buildGrid(h, T, ents) {
       const dx = I * h + h / 2 - e.x, dy = J * h + h / 2 - e.y;
       THIN = 0;
       const bx = (dx * c + dy * s) / Lw, by = (-dx * s + dy * c) * ky;
-      let z;
+      let z, yb = by;                                                    // yb: across the body, under the roll
       if (Math.abs(e.sr) > 0.02 && e.kind !== 'manta') {
         // Roll (the manta does its own, with its bent wings): a body point at side Y and height z shows
         // at y = Y·cosφ + z·sinφ. One correction step finds the Y under this point; the height toward
@@ -735,11 +736,12 @@ function buildGrid(h, T, ents) {
             if (z1 > -5) { Y = Y1; z = z1; } else { ALB = a0; SPEC = s0; SPOW = p0; THIN = t0; }
           }
           z = z * e.cr - Y * e.sr * 0.75;
+          yb = Y;
         }
       } else z = e.shape(bx, by);
       if (z < -5) continue;
       const o = J * NX + I;
-      GH[o] = z * Lw; GB[o] = bx * Lw; GA[o] = ALB; GS[o] = SPEC; GP[o] = SPOW; GI[o] = idx + 1; GD[o] = e.dim; GT[o] = THIN;
+      GH[o] = z * Lw; GB[o] = bx * Lw; GW[o] = (yb - (e.kind === 'whale' ? wSway(bx) : e.kind === 'shark' ? sWave(bx) : 0)) * Lw; GA[o] = ALB; GS[o] = SPEC; GP[o] = SPOW; GI[o] = idx + 1; GD[o] = e.dim; GT[o] = THIN;
     }
   });
   for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
@@ -967,7 +969,7 @@ function render() {
       continue;
     }
     if (!(a >= 0.02)) continue;                                        // also drops a NaN, never a full-grid flash
-    if ((st.id === 'contour' || st.id === 'engrave') && !c.bg) continue;  // the animals are drawn as lines below
+    if ((st.id === 'contour' || st.id === 'engrave' || st.id === 'stars') && !c.bg) continue;  // the animals are drawn as lines (or stars) below
     if (SLATE_STYLES.has(st.id)) {
       ctx.fillStyle = ctx.strokeStyle = c.ci < 0 ? SLATE_HI : SLATE[c.ci];
       ctx.globalAlpha = c.bg ? clamp(a * 2.2, 0.15, 0.7) : 0.5 + 0.5 * c.dim;  // far animals fade toward the page
@@ -977,7 +979,99 @@ function render() {
   ctx.globalAlpha = 1;
   if (st.id === 'contour') contours(h);
   if (st.id === 'engrave') engrave(h);
+  if (st.id === 'stars') constellation(h, T, ents);
   drawFish(s);
+}
+
+/* 星座 (from Vuoto/lit-glyphs, stars.html): stars on the skin, more of them where it is lit. Each star
+   is joined to the nearest brighter star close by, so every line climbs toward the light and the lines
+   gather at the brightest stars, which get a small four-point glint; they twinkle slowly (8–14 s). The
+   outline is a faint dotted line.
+   The stars are fixed points of each body: it is cut into squares about two cells apart in its own
+   coordinates (along it, and across it with the bend taken out), each with one point placed by a hash,
+   and that point is drawn where the body is on screen now. So they swim, bend and flap with the animal
+   instead of sliding over it. Far animals are fainter, like in the other styles. */
+let STAR_MASK = new Uint8Array(0), STAR_OB = new Float32Array(0);
+function constellation(h, T, ents) {
+  const s = cell, g = s * 2, N = NX * NY, map = new Map();
+  for (let o = 0; o < N; o++) {
+    const id = GI[o]; if (!id) continue;
+    const u = GB[o], v = GW[o], a = Math.floor(u / g), b = Math.floor(v / g);
+    const du = (a + 0.15 + 0.7 * hash(a + 911 + id * 1000, b - 37)) * g - u, dv = (b + 0.15 + 0.7 * hash(a - 53 + id * 1000, b + 1201)) * g - v;
+    const d2 = du * du + dv * dv, key = (id * 8192 + a + 4096) * 8192 + b + 4096;
+    const e = map.get(key);
+    if (!e) map.set(key, {d2, o, du, dv, a: a + id * 1000, b, id});
+    else if (d2 < e.d2) { e.d2 = d2; e.o = o; e.du = du; e.dv = dv; }
+  }
+  const sites = [], lim = (1.1 * h) ** 2;
+  for (const e of map.values()) {
+    if (e.d2 > lim) continue;                                            // its point is off the body, past the outline
+    const en = ents[e.id - 1], c = Math.cos(en.th), sn = Math.sin(en.th), cr = en.kind === 'manta' ? 1 : en.cr;
+    const I = e.o % NX, J = (e.o - I) / NX;
+    sites.push({x: I * h + h / 2 + e.du * c - e.dv * cr * sn, y: J * h + h / 2 + e.du * sn + e.dv * cr * c,
+                t: clamp((GV[e.o] - LO) / (HI - LO)), dim: GD[e.o], a: e.a, b: e.b});
+  }
+  // the outline: the covered samples blurred 3×3 and traced where they cross ½, dotted
+  if (STAR_MASK.length < N) { STAR_MASK = new Uint8Array(N); STAR_OB = new Float32Array(N); }
+  for (let o = 0; o < N; o++) STAR_MASK[o] = GI[o] ? 1 : 0;
+  const M = STAR_MASK, OB = STAR_OB, cx = [0, 1, 1, 0], cy = [0, 0, 1, 1], hv = [0, 0, 0, 0];
+  for (let J = 1; J < NY - 1; J++) for (let I = 1; I < NX - 1; I++) {
+    const o = J * NX + I;
+    OB[o] = (M[o - NX - 1] + M[o - NX] + M[o - NX + 1] + M[o - 1] + M[o] + M[o + 1] + M[o + NX - 1] + M[o + NX] + M[o + NX + 1]) / 9;
+  }
+  ctx.beginPath();
+  for (let J = 1; J < NY - 2; J++) for (let I = 1; I < NX - 2; I++) {
+    const o = J * NX + I, q = [o, o + 1, o + NX + 1, o + NX];
+    let lo = 1, hi = 0;
+    for (let e = 0; e < 4; e++) { hv[e] = OB[q[e]]; if (hv[e] < lo) lo = hv[e]; if (hv[e] > hi) hi = hv[e]; }
+    if (lo >= 0.5 || hi < 0.5) continue;
+    const x0 = I * h + h / 2, y0 = J * h + h / 2, pts = [];
+    for (let e = 0; e < 4; e++) {
+      const a = hv[e], b = hv[(e + 1) & 3], e2 = (e + 1) & 3;
+      if ((a < 0.5) !== (b < 0.5)) { const f = (0.5 - a) / (b - a); pts.push(x0 + (cx[e] + (cx[e2] - cx[e]) * f) * h, y0 + (cy[e] + (cy[e2] - cy[e]) * f) * h); }
+    }
+    if (pts.length >= 4) { ctx.moveTo(pts[0], pts[1]); ctx.lineTo(pts[2], pts[3]); }
+    if (pts.length === 8) { ctx.moveTo(pts[4], pts[5]); ctx.lineTo(pts[6], pts[7]); }
+  }
+  ctx.globalAlpha = 1; ctx.strokeStyle = inkA(0.24); ctx.lineWidth = Math.max(0.7, s * 0.08); ctx.lineCap = 'round';
+  ctx.setLineDash([Math.max(0.6, s * 0.08), s * 0.45]); ctx.stroke(); ctx.setLineDash([]);
+  // which stars are there: more where it is lit
+  const stars = [];
+  for (const e of sites) if (hash(e.a + 77, e.b - 91) < 0.2 + 0.8 * Math.pow(e.t, 1.2)) { e.r = e.t + 0.001 * hash(e.a, e.b); stars.push(e); }
+  // each star to the nearest brighter one within reach, found through a coarse grid
+  const reach = g * 2.1, grid = new Map(), cellOf = (x, y) => (Math.floor(x / reach) + 4096) * 8192 + Math.floor(y / reach) + 4096;
+  for (const e of stars) { const k = cellOf(e.x, e.y); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(e); }
+  const NB = 10, lines = Array.from({length: NB + 1}, () => []);
+  for (const e of stars) {
+    const i = Math.floor(e.x / reach), j = Math.floor(e.y / reach);
+    let best = null, bd = reach;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const l = grid.get((i + a + 4096) * 8192 + j + b + 4096); if (!l) continue;
+      for (const n of l) {
+        if (n.r <= e.r) continue;
+        const dd = Math.hypot(n.x - e.x, n.y - e.y); if (dd < bd) { bd = dd; best = n; }
+      }
+    }
+    if (best) lines[Math.round(Math.min(e.t, best.t) * e.dim * NB)].push(e.x, e.y, best.x, best.y);
+  }
+  lines.forEach((seg, k) => {
+    if (!seg.length) return;
+    const t = k / NB;
+    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.05 * t)); ctx.strokeStyle = inkA(0.12 + 0.38 * t);
+    ctx.beginPath();
+    for (let q = 0; q < seg.length; q += 4) { ctx.moveTo(seg[q], seg[q + 1]); ctx.lineTo(seg[q + 2], seg[q + 3]); }
+    ctx.stroke();
+  });
+  for (const e of stars) {
+    const tw = 0.85 + 0.15 * Math.sin(T * (0.45 + 0.35 * hash(e.b, e.a)) + 6.28 * hash(e.a, e.b)), t = e.t;
+    ctx.fillStyle = ctx.strokeStyle = inkA((0.35 + 0.6 * t) * (0.4 + 0.6 * e.dim));
+    ctx.beginPath(); ctx.arc(e.x, e.y, Math.max(0.7, s * (0.06 + 0.14 * t) * tw), 0, TAU); ctx.fill();
+    if (t > 0.6) {
+      const a = s * (0.3 + 0.9 * (t - 0.6)) * tw;
+      ctx.lineWidth = Math.max(0.5, s * 0.06);
+      ctx.beginPath(); ctx.moveTo(e.x - a, e.y); ctx.lineTo(e.x + a, e.y); ctx.moveTo(e.x, e.y - a); ctx.lineTo(e.x, e.y + a); ctx.stroke();
+    }
+  }
 }
 
 /* The small fish: one short stroke each, in the middle of its cell and along its heading, never on top
