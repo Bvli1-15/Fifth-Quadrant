@@ -991,7 +991,6 @@ function render() {
    coordinates (along it, and across it with the bend taken out), each with one point placed by a hash,
    and that point is drawn where the body is on screen now. So they swim, bend and flap with the animal
    instead of sliding over it. Far animals are fainter, like in the other styles.
-   The outline is the darkest part and the stars inside are lighter, so the animal reads as one shape.
    Each star remembers itself from frame to frame: its light is eased (the caustics flicker), it comes and
    goes with a little slack and fades in and out over a quarter second, and it keeps the star it is joined
    to while that one is still brighter and close. Without this, about one star in fourteen popped on or
@@ -1019,7 +1018,7 @@ function constellation(h, T, ents) {
                 t: clamp((GV[e.o] - LO) / (HI - LO)), dim: GD[e.o], a: e.a, b: e.b, key: e.key});
   }
   // the outline: the covered samples blurred 3×3 and traced a little outside the edge (ISO under ½), so a
-  // thin fin or a small far manta still gets one; dashed, the darkest part of the picture
+  // thin fin or a small far manta still gets one; faint and dotted
   const ISO = 0.3;
   if (STAR_MASK.length < N) { STAR_MASK = new Uint8Array(N); STAR_OB = new Float32Array(N); }
   for (let o = 0; o < N; o++) STAR_MASK[o] = GI[o] ? 1 : 0;
@@ -1042,8 +1041,8 @@ function constellation(h, T, ents) {
     if (pts.length >= 4) { ctx.moveTo(pts[0], pts[1]); ctx.lineTo(pts[2], pts[3]); }
     if (pts.length === 8) { ctx.moveTo(pts[4], pts[5]); ctx.lineTo(pts[6], pts[7]); }
   }
-  ctx.globalAlpha = 1; ctx.strokeStyle = inkA(0.78); ctx.lineWidth = Math.max(0.8, s * 0.1); ctx.lineCap = 'round';
-  ctx.setLineDash([Math.max(0.6, s * 0.1), s * 0.32]); ctx.stroke(); ctx.setLineDash([]);
+  ctx.globalAlpha = 1; ctx.strokeStyle = inkA(0.24); ctx.lineWidth = Math.max(0.7, s * 0.08); ctx.lineCap = 'round';
+  ctx.setLineDash([Math.max(0.6, s * 0.08), s * 0.45]); ctx.stroke(); ctx.setLineDash([]);
   // which stars are there: more where it is lit, remembered from the last frame
   const F = ++STAR_FRAME, stars = [], byKey = new Map();
   for (const e of sites) {
@@ -1084,14 +1083,14 @@ function constellation(h, T, ents) {
   lines.forEach((seg, k) => {
     if (!seg.length) return;
     const t = k / NB;
-    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.05 * t)); ctx.strokeStyle = inkA(0.06 + 0.26 * t);
+    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.05 * t)); ctx.strokeStyle = inkA(0.12 + 0.38 * t);
     ctx.beginPath();
     for (let q = 0; q < seg.length; q += 4) { ctx.moveTo(seg[q], seg[q + 1]); ctx.lineTo(seg[q + 2], seg[q + 3]); }
     ctx.stroke();
   });
   for (const e of stars) {
     const tw = 0.85 + 0.15 * Math.sin(T * (0.45 + 0.35 * hash(e.b, e.a)) + 6.28 * hash(e.a, e.b)), t = e.t;
-    ctx.fillStyle = ctx.strokeStyle = inkA((0.22 + 0.38 * t) * (0.4 + 0.6 * e.dim) * e.vis);
+    ctx.fillStyle = ctx.strokeStyle = inkA((0.35 + 0.6 * t) * (0.4 + 0.6 * e.dim) * e.vis);
     ctx.beginPath(); ctx.arc(e.x, e.y, Math.max(0.7, s * (0.06 + 0.14 * t) * tw), 0, TAU); ctx.fill();
     if (t > 0.6) {
       const a = s * (0.3 + 0.9 * (t - 0.6)) * tw;
