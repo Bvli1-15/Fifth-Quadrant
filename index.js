@@ -9,7 +9,7 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.22.0';
+const BUILD = '1.22.1';
 // The ocean and manta styles, in ocean.html's order (index = position). New ones go at the end, so saved
 // choices keep their place. The bats have the same list without 星座.
 const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '放射', '随形线', '星座'];
