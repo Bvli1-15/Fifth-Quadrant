@@ -154,7 +154,7 @@ function placeHome(j) {
   const lo = 0.95 * CA * j.R + H * 0.04, hi = Math.max(lo, H * 0.62 - j.R * 0.4);
   j.hy0 = rnd(lo, hi); j.hy = j.hy0;
 }
-const countFor = () => clamp(Math.round(W / (U * 3.4)), 2, 7);
+const countFor = () => clamp(Math.round(W / (U * 3.6)), 3, 9);
 function seed() {
   CUR = Math.random() < 0.5 ? -1 : 1;
   const n = countFor();
@@ -311,7 +311,10 @@ function arms(step) {
    squeezed, they are drawn in, so every pulse sends a flick down them. Their own wave is kept small. */
 function tentacles(step) {
   const T = J.T, rm = PO[2 * PN] * 0.97;
-  for (const P of J.tents) {
+  // a small jelly keeps every other strand, or they close up into one curtain of dots
+  const every = J.R < cell * 6 ? 2 : 1;
+  for (let t = 0; t < J.tents.length; t += every) {
+    const P = J.tents[t];
     const ca = Math.cos(P.a + J.yaw), sa = Math.sin(P.a + J.yaw), n = Math.ceil(P.len / step);
     for (let q = 0; q <= n; q++) {
       const s = q / n;
@@ -512,8 +515,9 @@ function layout() {
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   cell = Math.round(clamp(Math.min(H, W * 0.5) / 36, 4, 6) * STYLES[styleIdx].k);
-  // a near bell's radius is about a fifth of the height, so its strands have room to hang below it
-  U = Math.min(H * 0.22, W * 0.12, 90);
+  // small, so on a phone each one still reads on its own: a near bell's radius is about a seventh of the
+  // height, its strands end well before the bottom, and there is open water between the jellies
+  U = Math.min(H * 0.14, W * 0.075, 60);
   if (!jellies.length || !W0 || countFor() !== jellies.length) seed();
   else if (W !== W0 || H !== H0) jellies.forEach(j => {
     const f = W / W0; j.hx *= f; j.cx *= f; j.R = U * (0.5 + 0.5 * j.z);
