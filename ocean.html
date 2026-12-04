@@ -839,29 +839,30 @@ function parseRGB(css) {
   return null;
 }
 const NA = 48;
-let INK = [], paperInk = false;
+let INK = [], INKC = '40,40,40', paperInk = false;
 function palette() {
   let ink = darkQ.matches ? [232, 229, 222] : [40, 40, 40];
   if (themeOverride) ink = themeOverride;
   paperInk = (0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2]) / 255 < 0.5;
-  const c = ink.join(',');
+  const c = INKC = ink.join(',');
   INK = Array.from({length: NA + 1}, (_, k) => `rgba(${c},${(k / NA).toFixed(3)})`);
   slatePalette();
 }
 const inkA = a => INK[Math.round(clamp(a) * NA)];
 
-// 方块阴影 colours, their own ramp instead of the plain ink. By day a quiet, melancholy grey: barely
-// any colour, a breath of cool, from mist (faint) to a deep smoky grey (strong). By night white: from a
-// soft grey-white to pure white, the brightest highlights pure white.
-const NS = 32, ENG_BEND = 0.3;
+// 方块阴影 colours. By day the theme's own text colour, more or less of it: the faint end is mostly the
+// page showing through (its colour and its grain), and the strongest stops at 62% of the ink, so the
+// animals stay a step behind the message text. A highlight lifts the page a little, like a touch of
+// eraser. By night white: from a soft grey-white to pure white, the brightest highlights pure white.
+const NS = 32, ENG_BEND = 0.3, DAY_LO = 0.1, DAY_HI = 0.62;
 let SLATE = [], SLATE_HI = '', patterns = new Map();
 function slatePalette() {
   SLATE = Array.from({length: NS + 1}, (_, k) => {
     const t = k / NS;
-    return paperInk ? `hsl(222,${(4 + 3 * t).toFixed(1)}%,${(86 - 54 * t).toFixed(1)}%)`
+    return paperInk ? `rgba(${INKC},${(DAY_LO + (DAY_HI - DAY_LO) * t).toFixed(3)})`
                     : `hsl(0,0%,${(64 + 36 * t).toFixed(1)}%)`;
   });
-  SLATE_HI = paperInk ? 'hsl(222,5%,91%)' : '#ffffff';
+  SLATE_HI = paperInk ? 'rgba(255,255,255,0.55)' : '#ffffff';
   patterns = new Map();
 }
 // one 2×2-pixel tile per shade and colour, made on first use
