@@ -990,28 +990,37 @@ function render() {
    The stars are fixed points of each body: it is cut into squares about two cells apart in its own
    coordinates (along it, and across it with the bend taken out), each with one point placed by a hash,
    and that point is drawn where the body is on screen now. So they swim, bend and flap with the animal
-   instead of sliding over it. Far animals are fainter, like in the other styles. */
-let STAR_MASK = new Uint8Array(0), STAR_OB = new Float32Array(0);
+   instead of sliding over it. Far animals are fainter, like in the other styles.
+   The outline is the darkest part and the stars inside are lighter, so the animal reads as one shape.
+   Each star remembers itself from frame to frame: its light is eased (the caustics flicker), it comes and
+   goes with a little slack and fades in and out over a quarter second, and it keeps the star it is joined
+   to while that one is still brighter and close. Without this, about one star in fourteen popped on or
+   off every frame and the lines jumped between neighbours, which looked like stutter. */
+let STAR_MASK = new Uint8Array(0), STAR_OB = new Float32Array(0), STAR_SID = 0, STAR_FRAME = 0;
+const STAR_STATE = new Map();
 function constellation(h, T, ents) {
   const s = cell, g = s * 2, N = NX * NY, map = new Map();
+  const sid = ents.map(en => en.sid || (en.sid = ++STAR_SID));          // a lasting number per animal (its place in ents changes)
   for (let o = 0; o < N; o++) {
-    const id = GI[o]; if (!id) continue;
-    const u = GB[o], v = GW[o], a = Math.floor(u / g), b = Math.floor(v / g);
+    const gi = GI[o]; if (!gi) continue;
+    const id = sid[gi - 1], u = GB[o], v = GW[o], a = Math.floor(u / g), b = Math.floor(v / g);
     const du = (a + 0.15 + 0.7 * hash(a + 911 + id * 1000, b - 37)) * g - u, dv = (b + 0.15 + 0.7 * hash(a - 53 + id * 1000, b + 1201)) * g - v;
     const d2 = du * du + dv * dv, key = (id * 8192 + a + 4096) * 8192 + b + 4096;
     const e = map.get(key);
-    if (!e) map.set(key, {d2, o, du, dv, a: a + id * 1000, b, id});
+    if (!e) map.set(key, {d2, o, du, dv, a: a + id * 1000, b, gi, key});
     else if (d2 < e.d2) { e.d2 = d2; e.o = o; e.du = du; e.dv = dv; }
   }
-  const sites = [], lim = (1.1 * h) ** 2;
+  const sites = [], lim = (1.4 * h) ** 2;                    // a little past the outline: rim stars stay a moment longer
   for (const e of map.values()) {
     if (e.d2 > lim) continue;                                            // its point is off the body, past the outline
-    const en = ents[e.id - 1], c = Math.cos(en.th), sn = Math.sin(en.th), cr = en.kind === 'manta' ? 1 : en.cr;
+    const en = ents[e.gi - 1], c = Math.cos(en.th), sn = Math.sin(en.th), cr = en.kind === 'manta' ? 1 : en.cr;
     const I = e.o % NX, J = (e.o - I) / NX;
     sites.push({x: I * h + h / 2 + e.du * c - e.dv * cr * sn, y: J * h + h / 2 + e.du * sn + e.dv * cr * c,
-                t: clamp((GV[e.o] - LO) / (HI - LO)), dim: GD[e.o], a: e.a, b: e.b});
+                t: clamp((GV[e.o] - LO) / (HI - LO)), dim: GD[e.o], a: e.a, b: e.b, key: e.key});
   }
-  // the outline: the covered samples blurred 3×3 and traced where they cross ½, dotted
+  // the outline: the covered samples blurred 3×3 and traced a little outside the edge (ISO under ½), so a
+  // thin fin or a small far manta still gets one; dashed, the darkest part of the picture
+  const ISO = 0.3;
   if (STAR_MASK.length < N) { STAR_MASK = new Uint8Array(N); STAR_OB = new Float32Array(N); }
   for (let o = 0; o < N; o++) STAR_MASK[o] = GI[o] ? 1 : 0;
   const M = STAR_MASK, OB = STAR_OB, cx = [0, 1, 1, 0], cy = [0, 0, 1, 1], hv = [0, 0, 0, 0];
@@ -1024,25 +1033,42 @@ function constellation(h, T, ents) {
     const o = J * NX + I, q = [o, o + 1, o + NX + 1, o + NX];
     let lo = 1, hi = 0;
     for (let e = 0; e < 4; e++) { hv[e] = OB[q[e]]; if (hv[e] < lo) lo = hv[e]; if (hv[e] > hi) hi = hv[e]; }
-    if (lo >= 0.5 || hi < 0.5) continue;
+    if (lo >= ISO || hi < ISO) continue;
     const x0 = I * h + h / 2, y0 = J * h + h / 2, pts = [];
     for (let e = 0; e < 4; e++) {
       const a = hv[e], b = hv[(e + 1) & 3], e2 = (e + 1) & 3;
-      if ((a < 0.5) !== (b < 0.5)) { const f = (0.5 - a) / (b - a); pts.push(x0 + (cx[e] + (cx[e2] - cx[e]) * f) * h, y0 + (cy[e] + (cy[e2] - cy[e]) * f) * h); }
+      if ((a < ISO) !== (b < ISO)) { const f = (ISO - a) / (b - a); pts.push(x0 + (cx[e] + (cx[e2] - cx[e]) * f) * h, y0 + (cy[e] + (cy[e2] - cy[e]) * f) * h); }
     }
     if (pts.length >= 4) { ctx.moveTo(pts[0], pts[1]); ctx.lineTo(pts[2], pts[3]); }
     if (pts.length === 8) { ctx.moveTo(pts[4], pts[5]); ctx.lineTo(pts[6], pts[7]); }
   }
-  ctx.globalAlpha = 1; ctx.strokeStyle = inkA(0.24); ctx.lineWidth = Math.max(0.7, s * 0.08); ctx.lineCap = 'round';
-  ctx.setLineDash([Math.max(0.6, s * 0.08), s * 0.45]); ctx.stroke(); ctx.setLineDash([]);
-  // which stars are there: more where it is lit
-  const stars = [];
-  for (const e of sites) if (hash(e.a + 77, e.b - 91) < 0.2 + 0.8 * Math.pow(e.t, 1.2)) { e.r = e.t + 0.001 * hash(e.a, e.b); stars.push(e); }
+  ctx.globalAlpha = 1; ctx.strokeStyle = inkA(0.78); ctx.lineWidth = Math.max(0.8, s * 0.1); ctx.lineCap = 'round';
+  ctx.setLineDash([Math.max(0.6, s * 0.1), s * 0.32]); ctx.stroke(); ctx.setLineDash([]);
+  // which stars are there: more where it is lit, remembered from the last frame
+  const F = ++STAR_FRAME, stars = [], byKey = new Map();
+  for (const e of sites) {
+    let m = STAR_STATE.get(e.key);
+    if (!m) STAR_STATE.set(e.key, m = {t: e.t, on: false, vis: 0, link: 0, seen: F});
+    else m.t += (e.t - m.t) * 0.2;
+    m.seen = F;
+    const p = 0.2 + 0.8 * Math.pow(m.t, 1.2), hv = hash(e.a + 77, e.b - 91);
+    m.on = m.on ? hv < p + 0.07 : hv < p - 0.07;
+    m.vis = clamp(m.vis + (m.on ? 0.13 : -0.13));
+    if (m.vis <= 0) continue;
+    e.t = m.t; e.vis = m.vis; e.m = m; e.r = m.t + 0.001 * hash(e.a, e.b);
+    stars.push(e); byKey.set(e.key, e);
+  }
+  if (F % 60 === 0) for (const [k, m] of STAR_STATE) if (F - m.seen > 60) STAR_STATE.delete(k);
   // each star to the nearest brighter one within reach, found through a coarse grid
   const reach = g * 2.1, grid = new Map(), cellOf = (x, y) => (Math.floor(x / reach) + 4096) * 8192 + Math.floor(y / reach) + 4096;
   for (const e of stars) { const k = cellOf(e.x, e.y); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(e); }
   const NB = 10, lines = Array.from({length: NB + 1}, () => []);
   for (const e of stars) {
+    const keep = e.m.link && byKey.get(e.m.link);                        // the same star as last frame, if it still fits
+    if (keep && keep.r > e.r && Math.hypot(keep.x - e.x, keep.y - e.y) < reach * 1.25) {
+      lines[Math.round(Math.min(e.t, keep.t) * e.dim * Math.min(e.vis, keep.vis) * NB)].push(e.x, e.y, keep.x, keep.y);
+      continue;
+    }
     const i = Math.floor(e.x / reach), j = Math.floor(e.y / reach);
     let best = null, bd = reach;
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
@@ -1052,19 +1078,20 @@ function constellation(h, T, ents) {
         const dd = Math.hypot(n.x - e.x, n.y - e.y); if (dd < bd) { bd = dd; best = n; }
       }
     }
-    if (best) lines[Math.round(Math.min(e.t, best.t) * e.dim * NB)].push(e.x, e.y, best.x, best.y);
+    e.m.link = best ? best.key : 0;
+    if (best) lines[Math.round(Math.min(e.t, best.t) * e.dim * Math.min(e.vis, best.vis) * NB)].push(e.x, e.y, best.x, best.y);
   }
   lines.forEach((seg, k) => {
     if (!seg.length) return;
     const t = k / NB;
-    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.05 * t)); ctx.strokeStyle = inkA(0.12 + 0.38 * t);
+    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.05 * t)); ctx.strokeStyle = inkA(0.06 + 0.26 * t);
     ctx.beginPath();
     for (let q = 0; q < seg.length; q += 4) { ctx.moveTo(seg[q], seg[q + 1]); ctx.lineTo(seg[q + 2], seg[q + 3]); }
     ctx.stroke();
   });
   for (const e of stars) {
     const tw = 0.85 + 0.15 * Math.sin(T * (0.45 + 0.35 * hash(e.b, e.a)) + 6.28 * hash(e.a, e.b)), t = e.t;
-    ctx.fillStyle = ctx.strokeStyle = inkA((0.35 + 0.6 * t) * (0.4 + 0.6 * e.dim));
+    ctx.fillStyle = ctx.strokeStyle = inkA((0.22 + 0.38 * t) * (0.4 + 0.6 * e.dim) * e.vis);
     ctx.beginPath(); ctx.arc(e.x, e.y, Math.max(0.7, s * (0.06 + 0.14 * t) * tw), 0, TAU); ctx.fill();
     if (t > 0.6) {
       const a = s * (0.3 + 0.9 * (t - 0.6)) * tw;
@@ -1218,7 +1245,9 @@ function frame(ms) {
   acc += Math.min(0.1, lastT ? t - lastT : 0);
   lastT = t;
   let k = 0;
-  while (acc >= STEP && k++ < 4) { step(STEP, simT); simT += STEP; acc -= STEP; }
+  // A frame comes about every 1/30 s, but never exactly: with a hard "acc >= STEP" some frames took no
+  // step and the next took two, a visible hitch. A little slack makes it one step a frame.
+  while (acc >= STEP - 0.006 && k++ < 4) { step(STEP, simT); simT += STEP; acc -= STEP; }
   if (acc > STEP) acc = 0;
   render();
 }

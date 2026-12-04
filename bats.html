@@ -748,7 +748,9 @@ function frame(ms) {
   acc += Math.min(0.1, lastT ? t - lastT : 0);
   lastT = t;
   let k = 0;
-  while (acc >= STEP && k++ < 4) { step(STEP, simT); simT += STEP; acc -= STEP; }
+  // A frame comes about every 1/30 s, but never exactly: with a hard "acc >= STEP" some frames took no
+  // step and the next took two, a visible hitch. A little slack makes it one step a frame.
+  while (acc >= STEP - 0.006 && k++ < 4) { step(STEP, simT); simT += STEP; acc -= STEP; }
   if (acc > STEP) acc = 0;
   render();
 }
