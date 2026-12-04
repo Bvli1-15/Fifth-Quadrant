@@ -9,9 +9,11 @@ const MODULE = 'ascii_birds';
 const FOLDER = new URL('.', import.meta.url).href;
 // Bumped with manifest.json's version: a new value makes phones fetch the scene page again instead of
 // keeping an old copy in the browser cache after an update.
-const BUILD = '1.20.0';
-// The ocean and manta styles, in ocean.html's order (index = position).
-const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '放射', '随形线'];   // new ones go at the end, so saved choices keep their place
+const BUILD = '1.21.0';
+// The ocean and manta styles, in ocean.html's order (index = position). New ones go at the end, so saved
+// choices keep their place. The bats have the same list without 星座.
+const OCEAN_STYLES = ['方块阴影', '半色调网点', '等高线', '马赛克瓷砖', '盲文点阵', '点数密度', '放射', '随形线', '星座'];
+const BAT_STYLES = OCEAN_STYLES.slice(0, 8);
 const SCENES = {
   ocean: { file: 'ocean.html', title: '字符海洋', key: 'oceanStyle', paper: '水里的点和尾迹',
     styles: OCEAN_STYLES,
@@ -20,7 +22,7 @@ const SCENES = {
     styles: OCEAN_STYLES,
     note: '一群魔鬼鱼，近的大而清楚，远的小而淡。拍几下翅膀就滑一段，有时排成一串。点一下水面，附近的会受惊躲开。' },
   bats: { file: 'bats.html', title: '倒挂的蝙蝠', key: 'batStyle', paper: '星星',
-    styles: OCEAN_STYLES,
+    styles: BAT_STYLES,
     note: '几只蝙蝠倒挂在树枝上，裹着翅膀，轻轻摇晃，偶尔眨眼、转头，也会自己飞出去绕一圈再回来。点一下，离得最近的那只会惊飞。' },
 };
 const DEFAULTS = { enabled: true, scene: 'ocean', where: 'all', place: 'text', height: 160, oceanStyle: 0, mantaStyle: 0, batStyle: 0, paper: true };
