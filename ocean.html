@@ -767,7 +767,7 @@ function dots(ctx, x, y, s, list, r) {
   ctx.fill();
 }
 // The quiet styles share 方块阴影's slate/white ramp instead of the plain ink.
-const SLATE_STYLES = new Set(['block', 'halftone', 'contour', 'braille', 'mosaic', 'star', 'engrave']);
+const SLATE_STYLES = new Set(['block', 'halftone', 'contour', 'braille', 'mosaic', 'star', 'engrave', 'stars']);
 const BRAILLE = [0, 5, 2, 7, 1, 4, 3, 6].map(i => [(i & 1) ? 0.68 : 0.32, 0.14 + 0.24 * (i >> 1)]);   // a spread-out fill order
 const RAYS = [0, 4, 6, 8, 10, 12];                                       // · + ✱ ✳ ✷ ✹
 function drawNew(ctx, id, x, y, s, level, c) {
@@ -1000,6 +1000,9 @@ function render() {
 let STAR_MASK = new Uint8Array(0), STAR_OB = new Float32Array(0), STAR_SID = 0, STAR_FRAME = 0;
 const STAR_STATE = new Map();
 function constellation(h, T, ents) {
+  // colours from the same ramp as the other styles (日间忧郁灰, 夜间白色): a stronger mark is further up
+  // the ramp and less transparent. Sets globalAlpha as it goes; put back at the end.
+  const starInk = a => { a = clamp(a); ctx.globalAlpha = 0.3 + 0.7 * a; return SLATE[Math.round(NS * a)]; };
   const s = cell, g = s * 2, N = NX * NY, map = new Map();
   const sid = ents.map(en => en.sid || (en.sid = ++STAR_SID));          // a lasting number per animal (its place in ents changes)
   for (let o = 0; o < N; o++) {
@@ -1043,7 +1046,7 @@ function constellation(h, T, ents) {
     if (pts.length >= 4) { ctx.moveTo(pts[0], pts[1]); ctx.lineTo(pts[2], pts[3]); }
     if (pts.length === 8) { ctx.moveTo(pts[4], pts[5]); ctx.lineTo(pts[6], pts[7]); }
   }
-  ctx.globalAlpha = 1; ctx.strokeStyle = inkA(0.24); ctx.lineWidth = Math.max(0.7, s * 0.08); ctx.lineCap = 'round';
+  ctx.strokeStyle = starInk(0.24); ctx.lineWidth = Math.max(0.7, s * 0.08); ctx.lineCap = 'round';
   ctx.setLineDash([Math.max(0.6, s * 0.08), s * 0.45]); ctx.stroke(); ctx.setLineDash([]);
   // which stars are there: more where it is lit, remembered from the last frame
   const F = ++STAR_FRAME, stars = [], byKey = new Map();
@@ -1087,7 +1090,7 @@ function constellation(h, T, ents) {
   lines.forEach((seg, k) => {
     if (!seg.length) return;
     const t = k / NB;
-    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.05 * t)); ctx.strokeStyle = inkA(0.12 + 0.38 * t);
+    ctx.lineWidth = Math.max(0.5, s * (0.04 + 0.05 * t)); ctx.strokeStyle = starInk(0.12 + 0.38 * t);
     ctx.beginPath();
     for (let q = 0; q < seg.length; q += 4) { ctx.moveTo(seg[q], seg[q + 1]); ctx.lineTo(seg[q + 2], seg[q + 3]); }
     ctx.stroke();
@@ -1103,7 +1106,7 @@ function constellation(h, T, ents) {
     const R = e.rt, cyc = (R.dmax || 1) + 3, ph = (T * 1.1 + cyc * hash(R.a + 5, R.b - 5)) % cyc, hp = cyc - ph;
     if (hp > e.dep || hp < e.dep - 1) continue;
     const u = e.dep - hp, P = e.par, u0 = Math.max(0, u - 0.22), u1 = Math.min(1, u + 0.22);
-    ctx.lineWidth = Math.max(0.7, s * 0.1); ctx.strokeStyle = inkA(0.55 * e.dim * Math.min(e.vis, P.vis));
+    ctx.lineWidth = Math.max(0.7, s * 0.1); ctx.strokeStyle = starInk(0.55 * e.dim * Math.min(e.vis, P.vis));
     ctx.beginPath();
     ctx.moveTo(e.x + (P.x - e.x) * u0, e.y + (P.y - e.y) * u0); ctx.lineTo(e.x + (P.x - e.x) * u1, e.y + (P.y - e.y) * u1);
     ctx.stroke();
@@ -1117,7 +1120,7 @@ function constellation(h, T, ents) {
     const flare = Math.pow(Math.max(0, Math.sin(T * (0.25 + 0.3 * hash(e.b + 9, e.a)) + 6.28 * hash(e.a, e.b + 9))), 60) * (base > 0.12 ? 1 : 0);
     const q = clamp(base + 0.45 * Math.max(flare, arrive));
     const tw = 1 + (0.1 + 0.18 * (1 - q)) * Math.sin(T * (0.6 + 1.2 * hash(e.b, e.a)) + 6.28 * hash(e.a, e.b));
-    ctx.fillStyle = ctx.strokeStyle = inkA((0.28 + 0.67 * q) * (0.4 + 0.6 * e.dim) * e.vis);
+    ctx.fillStyle = ctx.strokeStyle = starInk((0.28 + 0.67 * q) * (0.4 + 0.6 * e.dim) * e.vis);
     ctx.beginPath(); ctx.arc(e.x, e.y, Math.max(0.6, s * (0.04 + 0.2 * q) * tw), 0, TAU); ctx.fill();
     if (q > 0.5) {
       const L = s * (0.3 + 1.3 * (q - 0.5)) * (0.75 + 0.5 * hash(e.a + 13, e.b)) * tw, an = e.th + (hash(e.b - 13, e.a) - 0.5) * 0.7;
@@ -1126,6 +1129,7 @@ function constellation(h, T, ents) {
       ctx.beginPath(); ctx.moveTo(e.x - ux, e.y - uy); ctx.lineTo(e.x + ux, e.y + uy); ctx.moveTo(e.x + uy * 0.8, e.y - ux * 0.8); ctx.lineTo(e.x - uy * 0.8, e.y + ux * 0.8); ctx.stroke();
     }
   }
+  ctx.globalAlpha = 1;
 }
 // a slow value noise over a body's star squares (about three squares across): thins and crowds the stars
 function starNoise(a, b) {
